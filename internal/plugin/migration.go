@@ -50,6 +50,7 @@ func readState(data []byte) (s state, version int, err error) {
 	s.SchemaVersion = stateSchemaVersion
 	s.Candies, s.Fingerprints, s.Pelicans = recent(s.Candies), recent(s.Fingerprints), recent(s.Pelicans)
 	s.SIWC = recent(s.SIWC)
+	s.Persistent = recent(s.Persistent)
 	return s, version, err
 }
 

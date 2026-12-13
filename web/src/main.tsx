@@ -30,6 +30,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
+  Activity,
   Candy,
   Hand,
   Fingerprint,
@@ -120,6 +121,7 @@ const emptySelection = () => ({
   ciallo: [] as React.Key[],
   detection: [] as React.Key[],
   pelican: [] as React.Key[],
+  persistent: [] as React.Key[],
   siwc: [] as React.Key[],
 });
 const icons = {
@@ -127,6 +129,7 @@ const icons = {
   ciallo: <Hand size={15} aria-hidden="true" />,
   detection: <Fingerprint size={15} />,
   pelican: <Play size={15} />,
+  persistent: <Activity size={15} aria-hidden="true" />,
   siwc: <Fingerprint size={15} />,
 };
 const promptText = (id: string) =>
@@ -145,13 +148,15 @@ function EvaluationApp() {
   const [switching, setSwitching] = useState<Set<string>>(new Set());
   const [test, setTest] = usePreference<Test>("tab", "candy");
   const active: Test = tests[test] ? test : "candy";
+  const codexOnly = active === "siwc" || active === "persistent";
   const isReplyTest = active === "candy" || active === "ciallo";
   const [masked, setMasked] = usePreference("masked", false);
   const [type, setType] = usePreference("provider", "all");
   const [generalPlan, setGeneralPlan] = usePreference("plan", "all");
   const [siwcPlan, setSiwcPlan] = usePreference("siwcPlan", "all");
-  const plan = active === "siwc" ? siwcPlan : generalPlan;
-  const setPlan = active === "siwc" ? setSiwcPlan : setGeneralPlan;
+  const [persistentPlan, setPersistentPlan] = usePreference("persistentPlan", "all");
+  const plan = active === "persistent" ? persistentPlan : active === "siwc" ? siwcPlan : generalPlan;
+  const setPlan = active === "persistent" ? setPersistentPlan : active === "siwc" ? setSiwcPlan : setGeneralPlan;
   const [enabledOnly, setEnabledOnly] = usePreference("enabledOnly", false);
   const [search, setSearch] = useState("");
   const [tile, setTile] = useState("all");
@@ -204,7 +209,10 @@ function EvaluationApp() {
     variant: "original",
     concurrency: config.detection.requests,
   };
-  const currentSettings = settings[active] || defaultSettings;
+  const currentSettings = active === "persistent"
+    ? { ...defaultSettings, model: config.persistent_model, effort: "disabled" }
+    : settings[active] || defaultSettings;
+  const missingPersistent = active === "persistent" && !models.includes(currentSettings.model);
   const logout = useCallback((reason: string) => {
     request.current?.abort();
     clearTimeout(timer.current);
@@ -289,6 +297,7 @@ function EvaluationApp() {
     const next = { ...settings };
     let changed = false;
     for (const name of Object.keys(tests) as Test[]) {
+      if (name === "persistent") continue;
       const list =
         name === "detection" ? models.filter((m) => !/[()]/.test(m)) : models;
       if (!next[name]) {
@@ -310,7 +319,7 @@ function EvaluationApp() {
     const controller = new AbortController();
     setDetailData(null);
     setDetailError("");
-    if (detail.test === "candy" || detail.test === "ciallo" || detail.test === "siwc") {
+    if (detail.test !== "detection" && detail.test !== "pelican") {
       setDetailData(detail.record);
       return;
     }
@@ -368,7 +377,7 @@ function EvaluationApp() {
           model: snapshot.model,
           model_catalog: await modelCatalog(ids),
         };
-        if (isReplyTest || active === "pelican") body.effort = snapshot.effort;
+        if (isReplyTest || active === "pelican" || active === "persistent") body.effort = snapshot.effort;
         if (isReplyTest) {
           body.runs = snapshot.runs;
           body.method = active;
@@ -417,7 +426,7 @@ function EvaluationApp() {
     setTile("all");
   };
   const typeFiltered = auths.filter(
-    (a) => active === "siwc" ? a.source === "auth_files" && a.provider === "codex" : type === "all" || provider(a) === type,
+    (a) => codexOnly ? a.source === "auth_files" && a.provider === "codex" : type === "all" || provider(a) === type,
   );
   const plans = [
     ...new Map(
@@ -450,7 +459,7 @@ function EvaluationApp() {
     .sort(
       (a, b) => compareCredentialPriority(a, b) || planRank(a) - planRank(b),
     );
-  const canRun = (a: Credential) => !runBlocker(a, active);
+  const canRun = (a: Credential) => !missingPersistent && !runBlocker(a, active);
   const hasHistory = (a: Credential) => recordsFor(a, active).length > 0;
   const visible = filtered.filter(
     (a) =>
@@ -729,7 +738,7 @@ function EvaluationApp() {
       width: 100,
       fixed: "right",
       render: (_: unknown, a: Credential) => {
-        const cancellable = active === "detection" && progress(a, active);
+        const cancellable = (active === "detection" || active === "persistent") && progress(a, active);
         return cancellable ? (
           <Button
             size="sm"
@@ -1028,6 +1037,12 @@ function EvaluationApp() {
                             )?.prompt || promptText("pelican-prompt")
                           : promptText(active + "-prompt")}
                     </PromptText>
+                  ) : active === "persistent" ? (
+                    <div className="principle">
+                      <p>每个凭证通过 Codex 通道发送一次简短请求。上游确认模型和推理强度后即可结束，不对回答内容评分。</p>
+                      <p>该社区方法只用于排查单个账号的路由异常。代理改写参数或上游调整支持范围都可能影响结果，无法据此确认实际模型。限流、认证失败和超时不算降智。</p>
+                      <a href="https://x.com/feishutoday/status/2132114924252054014" target="_blank" rel="noreferrer">查看原帖 <ExternalLink size={12} /></a>
+                    </div>
                   ) : active === "siwc" ? (
                     <p>检测会通过所选凭证的 SIWC 通道发送一次简短请求。请先绑定 SIWC 并开启「使用 SIWC」。仅根据明确的错误代码区分订阅共享受限，普通 403 不会被判定为该限制。</p>
                   ) : (
@@ -1052,23 +1067,33 @@ function EvaluationApp() {
             ]}
           />
         </div>
+        {missingPersistent && loaded && !loading && (
+          <Notice type="warning" showIcon title={`当前模型列表没有 ${currentSettings.model}，请确认 CPA 支持该模型并刷新列表。`} />
+        )}
         <Panel className="test-controls">
           <FormLayout
             layout="inline"
             className="control-form"
             onFinish={() => void run(targets.map((a) => a.id))}
           >
-            <FormField label="模型">
-              <ChoiceSelect
-                aria-label="模型"
-                showSearch
-                optionFilterProp="label"
-                value={currentSettings.model}
-                options={modelOptions}
-                onChange={(v) => setSetting("model", v)}
-                notFoundContent="模型列表为空，请刷新"
-              />
-            </FormField>
+            {active === "persistent" ? (
+              <>
+                <FormField label="固定模型"><output className="mono">{currentSettings.model}</output></FormField>
+                <FormField label="推理强度"><output className="mono">{currentSettings.effort}</output></FormField>
+              </>
+            ) : (
+              <FormField label="模型">
+                <ChoiceSelect
+                  aria-label="模型"
+                  showSearch
+                  optionFilterProp="label"
+                  value={currentSettings.model}
+                  options={modelOptions}
+                  onChange={(v) => setSetting("model", v)}
+                  notFoundContent="模型列表为空，请刷新"
+                />
+              </FormField>
+            )}
             {(isReplyTest || active === "pelican") && (
               <FormField label="推理强度">
                 <ChoiceSelect
@@ -1168,7 +1193,7 @@ function EvaluationApp() {
           )}
         </div>
         <section className="credential-panel">
-          {active !== "siwc" && <div className="credential-provider-tabs">
+          {!codexOnly && <div className="credential-provider-tabs">
             <ProviderFilterTabs
               providers={["all", ...[...new Set(auths.map(provider))].sort()]}
               counts={Object.fromEntries([

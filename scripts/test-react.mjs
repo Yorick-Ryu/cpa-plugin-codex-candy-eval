@@ -194,3 +194,17 @@ globalThis.fetch = async () => ({ok:false,status:401,text:async()=>"{}"});
 await assert.rejects(api("/fixture"), /面板登录已过期/);
 globalThis.fetch = originalFetch;
 console.log("SIWC contracts and OMC session authentication passed.");
+
+const oldState = {...auth, candies:[], fingerprints:[]};
+assert.deepEqual(parseState({credentials:[oldState]})[0].persistent, []);
+assert.throws(() => parseState({credentials:[{...oldState, persistent:[null]}]}));
+const probing = parseState({credentials:[{...oldState, running:{test:"persistent",done:0,total:1}}]})[0];
+assert(module.exports.busy(probing));
+assert.equal(module.exports.progress(probing, "persistent").total, 1);
+assert.equal(module.exports.progress(probing, "siwc"), undefined);
+assert.equal(module.exports.runBlocker(auth, "persistent"), "");
+for (const change of [{disabled:true}, {source:"ai_providers"}, {provider:"claude"}, {unavailable:true}, {persistent_running:{}}])
+  assert(module.exports.runBlocker({...auth,...change}, "persistent"));
+for (const [status,label] of [["accepted","未发现异常"], ["suspected","疑似降智"], ["auth_error","认证异常"], ["limited","额度或频率受限"], ["inconclusive","无法判断"], ["skipped","已跳过"]])
+  assert.equal(verdict({status, error:status === "accepted" ? undefined : "fixture"}, "persistent").label, label);
+console.log("Persistent probe contracts passed.");

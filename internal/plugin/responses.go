@@ -12,7 +12,12 @@ import (
 )
 
 // executeResponse sends a Responses request through CPA on the selected credential.
-func executeResponse(ctx context.Context, auth credential, model string, body any, headers http.Header) (result responseBody, err error) {
+func executeResponse(ctx context.Context, auth credential, model string, body any, headers http.Header) (responseBody, error) {
+	return executeResponseUntil(ctx, auth, model, body, headers, nil)
+}
+
+// A probe may stop the stream once response.created confirms the requested settings.
+func executeResponseUntil(ctx context.Context, auth credential, model string, body any, headers http.Header, accepted func(responseBody) bool) (result responseBody, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err = fmt.Errorf("模型请求异常：%v", recovered)
@@ -52,7 +57,7 @@ func executeResponse(ctx context.Context, auth credential, model string, body an
 	defer closeStream()
 	stop := context.AfterFunc(ctx, closeStream)
 	defer stop()
-	result, err = readResponseStream(stream.ID)
+	result, err = readResponseStream(stream.ID, accepted)
 	if err != nil && ctx.Err() != nil {
 		err = context.Cause(ctx)
 	}
@@ -71,6 +76,10 @@ type responseItem struct {
 }
 
 type responseBody struct {
+	Model     string `json:"model"`
+	Reasoning struct {
+		Effort string `json:"effort"`
+	} `json:"reasoning"`
 	Status string          `json:"status"`
 	Error  json.RawMessage `json:"error"`
 	Output []responseItem  `json:"output"`
@@ -91,8 +100,9 @@ func (r responseBody) tokenUsage() usage {
 	return usage{r.Usage.InputTokens, r.Usage.OutputTokens, r.Usage.OutputTokensDetails.ReasoningTokens}
 }
 
-// readResponseStream reads a Responses event stream to its end and returns the final response.
-func readResponseStream(id string) (out responseBody, err error) {
+func readResponseStream(id string, accepted func(responseBody) bool) (out responseBody, err error) {
+	var items []responseItem
+	final := false
 	var events []byte
 	for done := false; !done; {
 		raw, err := hostCall("host.model.stream_read", map[string]any{"stream_id": id})
@@ -116,43 +126,53 @@ func readResponseStream(id string) (out responseBody, err error) {
 		}
 		events = append(events, chunk.Payload...)
 		done = chunk.Done
-	}
-	var items []responseItem
-	final := false
-	for _, line := range bytes.Split(events, []byte("\n")) {
-		data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
-		if !ok {
-			continue
-		}
-		var event struct {
-			Type     string          `json:"type"`
-			Response json.RawMessage `json:"response"`
-			Item     json.RawMessage `json:"item"`
-		}
-		if json.Unmarshal(data, &event) != nil {
-			continue
-		}
-		switch event.Type {
-		case "response.output_item.done":
-			var item responseItem
-			if json.Unmarshal(event.Item, &item) == nil {
-				items = append(items, item)
+		for len(events) > 0 {
+			line, rest, complete := bytes.Cut(events, []byte("\n"))
+			if !complete && !done && !json.Valid(bytes.TrimPrefix(bytes.TrimSpace(line), []byte("data:"))) {
+				break
 			}
-		case "response.completed", "response.incomplete", "response.failed":
-			if raw := bytes.TrimSpace(event.Response); len(raw) == 0 || raw[0] != '{' {
-				return out, fmt.Errorf("模型返回了无效的完成事件")
+			events = rest
+			data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
+			if !ok {
+				continue
 			}
-			if err := json.Unmarshal(event.Response, &out); err != nil {
-				return out, fmt.Errorf("解析模型响应失败：%w", err)
+			var event struct {
+				Type     string          `json:"type"`
+				Response json.RawMessage `json:"response"`
+				Item     json.RawMessage `json:"item"`
 			}
-			status := strings.TrimPrefix(event.Type, "response.")
-			if out.Status != "" && out.Status != status {
-				return out, fmt.Errorf("模型完成事件与响应状态不一致")
+			if json.Unmarshal(data, &event) != nil {
+				continue
 			}
-			out.Status = status
-			final = true
-		case "error":
-			return out, fmt.Errorf("模型返回错误：%s", bytes.TrimSpace(data))
+			switch event.Type {
+			case "response.created", "response.in_progress":
+				if accepted != nil && !final {
+					var created responseBody
+					if json.Unmarshal(event.Response, &created) == nil && accepted(created) {
+						return created, nil
+					}
+				}
+			case "response.output_item.done":
+				var item responseItem
+				if json.Unmarshal(event.Item, &item) == nil {
+					items = append(items, item)
+				}
+			case "response.completed", "response.incomplete", "response.failed":
+				if raw := bytes.TrimSpace(event.Response); len(raw) == 0 || raw[0] != '{' {
+					return out, fmt.Errorf("模型返回了无效的完成事件")
+				}
+				if err := json.Unmarshal(event.Response, &out); err != nil {
+					return out, fmt.Errorf("解析模型响应失败：%w", err)
+				}
+				status := strings.TrimPrefix(event.Type, "response.")
+				if out.Status != "" && out.Status != status {
+					return out, fmt.Errorf("模型完成事件与响应状态不一致")
+				}
+				out.Status = status
+				final = true
+			case "error":
+				return out, fmt.Errorf("模型返回错误：%s", bytes.TrimSpace(data))
+			}
 		}
 	}
 	if !final {

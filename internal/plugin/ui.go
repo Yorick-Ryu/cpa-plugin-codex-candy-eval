@@ -43,6 +43,7 @@ var uiHTML = func() []byte {
 	config, _ := json.Marshal(map[string]any{
 		"detection":        map[string]any{"requests": fingerprint.ChallengeCount, "aliases": fingerprintAliases},
 		"pelican_variants": pelicanVariants,
+		"persistent_model": persistentModel,
 	})
 	return []byte(strings.NewReplacer(
 		"/*APP_STYLES*/", temmlStyles+"\n"+uiStyles,

@@ -14,7 +14,8 @@ func TestStatePersistence(t *testing.T) {
 	setupTest(t)
 	for i := range historyLimit + 5 {
 		records.Candies.add("a", candyRecord{record: record{ID: fmt.Sprint(i), Status: "correct"}})
-		records.SIWC.add("a", siwcRecord{record: record{ID: fmt.Sprint(i), Status: "available"}})
+		records.Persistent.add("a", probeRecord{record: record{ID: fmt.Sprint(i), Status: "accepted"}})
+		records.SIWC.add("a", probeRecord{record: record{ID: fmt.Sprint(i), Status: "available"}})
 	}
 	if err := saveStateLocked(); err != nil {
 		t.Fatal(err)
@@ -23,6 +24,9 @@ func TestStatePersistence(t *testing.T) {
 	loadState()
 	if history := records.Candies["a"]; len(history) != historyLimit || history[0].ID != "5" || records.SchemaVersion != stateSchemaVersion {
 		t.Fatalf("restored history must keep the latest %d records: %+v", historyLimit, history)
+	}
+	if history := records.Persistent["a"]; len(history) != historyLimit || history[0].ID != "5" {
+		t.Fatal("Persistent history did not survive reload")
 	}
 	if history := records.SIWC["a"]; len(history) != historyLimit || history[0].ID != "5" {
 		t.Fatal("SIWC history did not survive reload")

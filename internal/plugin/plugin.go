@@ -14,7 +14,7 @@ import (
 
 const (
 	pluginID      = "omcpa-codex-candy-eval"
-	pluginVersion = "0.4.7-omc.1"
+	pluginVersion = "0.4.7-omc.2"
 	ABIVersion    = 1
 	// rpcSchemaVersion is the version of CPA's plugin RPC contract, not of the state file.
 	rpcSchemaVersion = 6
@@ -95,7 +95,7 @@ func HandleMethod(method string, request []byte) (response []byte) {
 		}
 		return okEnvelope(map[string]any{
 			"routes":    registered,
-			"resources": browserPage.resources("降智测试", "通过糖果题、指纹检测和画鹈鹕检测 CPA 凭证"),
+			"resources": browserPage.resources("降智测试", "通过糖果题、Persistent、指纹等方法检测 CPA 凭证"),
 		})
 	case "management.handle":
 		var req managementRequest
@@ -149,6 +149,8 @@ var routes = func() []route {
 		{http.MethodPost, "/pelican/run", "Run the pelican test on credentials", withBody(pelicanRunResponse)},
 		{http.MethodGet, "/pelican/record", "View a pelican test record", viewRecord("pelican")},
 		{http.MethodDelete, "/pelican/records", "Clear pelican test records", clearRecords("pelican")},
+		{http.MethodPost, "/persistent/run", "Check Codex Persistent effort support", withBody(persistentRunResponse)},
+		{http.MethodDelete, "/persistent/records", "Clear Persistent test records", clearRecords("persistent")},
 		{http.MethodPost, "/siwc/run", "Check SIWC on Codex credentials", withBody(siwcRunResponse)},
 		{http.MethodDelete, "/siwc/records", "Clear SIWC test records", clearRecords("siwc")},
 		{http.MethodPost, "/inspection", "Inspect credentials with the candy test or fingerprint detection", withBody(inspectionRunResponse)},
@@ -190,7 +192,8 @@ type credentialView struct {
 	Candies      []candyRecord       `json:"candies"`
 	Fingerprints []fingerprintRecord `json:"fingerprints"`
 	Pelicans     []pelicanRecord     `json:"pelicans"`
-	SIWC         []siwcRecord        `json:"siwc"`
+	Persistent   []probeRecord       `json:"persistent"`
+	SIWC         []probeRecord       `json:"siwc"`
 }
 
 func stateResponse() managementResponse {
@@ -214,7 +217,8 @@ func stateResponse() managementResponse {
 			Candies:      append([]candyRecord{}, records.Candies[auth.ID]...),
 			Fingerprints: summaries(records.Fingerprints[auth.ID]),
 			Pelicans:     summaries(records.Pelicans[auth.ID]),
-			SIWC:         append([]siwcRecord{}, records.SIWC[auth.ID]...),
+			Persistent:   append([]probeRecord{}, records.Persistent[auth.ID]...),
+			SIWC:         append([]probeRecord{}, records.SIWC[auth.ID]...),
 		}
 		for j, r := range views[i].Candies {
 			views[i].Candies[j] = withCialloVerdict(r)
