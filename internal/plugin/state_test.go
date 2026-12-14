@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,8 +15,7 @@ func TestStatePersistence(t *testing.T) {
 	setupTest(t)
 	for i := range historyLimit + 5 {
 		records.Candies.add("a", candyRecord{record: record{ID: fmt.Sprint(i), Status: "correct"}})
-		records.Persistent.add("a", probeRecord{record: record{ID: fmt.Sprint(i), Status: "accepted"}})
-		records.SIWC.add("a", probeRecord{record: record{ID: fmt.Sprint(i), Status: "available"}})
+		records.SIWC.add("a", siwcRecord{record: record{ID: fmt.Sprint(i), Status: "available"}})
 	}
 	if err := saveStateLocked(); err != nil {
 		t.Fatal(err)
@@ -24,9 +24,6 @@ func TestStatePersistence(t *testing.T) {
 	loadState()
 	if history := records.Candies["a"]; len(history) != historyLimit || history[0].ID != "5" || records.SchemaVersion != stateSchemaVersion {
 		t.Fatalf("restored history must keep the latest %d records: %+v", historyLimit, history)
-	}
-	if history := records.Persistent["a"]; len(history) != historyLimit || history[0].ID != "5" {
-		t.Fatal("Persistent history did not survive reload")
 	}
 	if history := records.SIWC["a"]; len(history) != historyLimit || history[0].ID != "5" {
 		t.Fatal("SIWC history did not survive reload")
@@ -139,5 +136,36 @@ func TestSIWCMigrationPreservesCiallo(t *testing.T) {
 	loadState()
 	if records.Candies["a"][0].Answer != r.Answer || records.SIWC == nil {
 		t.Fatal("migrated history did not survive reload")
+	}
+}
+
+func TestRetiredProbeIsOnlyKeptOnDisk(t *testing.T) {
+	setupTest(t)
+	const legacy = `{"schema_version":3,"persistent":{"a":[{"id":"old","status":"accepted"}]}}`
+	if err := os.WriteFile(statePath, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loadState()
+	for method, path := range map[string]string{http.MethodPost: "/persistent/run", http.MethodDelete: "/persistent/records"} {
+		if r := handleManagement(managementRequest{Method: method, Path: managementBase + path}); r.StatusCode != http.StatusNotFound {
+			t.Fatalf("retired route %s returned %d", path, r.StatusCode)
+		}
+	}
+	if bytes.Contains(uiHTML, []byte("Persistent 检测")) || bytes.Contains(uiHTML, []byte("persistent_model")) {
+		t.Fatal("retired probe is still in the page")
+	}
+	hostCall = func(string, any) (json.RawMessage, error) {
+		return json.RawMessage(`{"files":[{"id":"a","provider":"codex"}]}`), nil
+	}
+	r := stateResponse()
+	if r.StatusCode != http.StatusOK || bytes.Contains(r.Body, []byte(`"persistent"`)) || !bytes.Contains(r.Body, []byte(`"siwc"`)) {
+		t.Fatal("unexpected public history fields")
+	}
+	if err := saveStateLocked(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(statePath)
+	if err != nil || !bytes.Contains(data, []byte(`"persistent":{"a":[{"id":"old","status":"accepted"}]}`)) {
+		t.Fatal("saving active tests lost retired history")
 	}
 }

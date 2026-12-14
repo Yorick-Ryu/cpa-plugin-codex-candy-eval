@@ -5,12 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
 
 const siwcTimeout = time.Minute
 const siwcOffMessage = "请先开启「使用 SIWC」；关闭时 CPA 会使用原始 Codex 通道，无法进行 SIWC 检测"
+
+type siwcRecord struct {
+	record
+	Code       string `json:"code,omitempty"`
+	HTTPStatus int    `json:"http_status,omitempty"`
+}
 
 func siwcRunResponse(body []byte) managementResponse {
 	var req runRequest
@@ -21,12 +28,31 @@ func siwcRunResponse(body []byte) managementResponse {
 	if !validModelName(req.Model, false) {
 		return jsonError(http.StatusBadRequest, "请选择模型")
 	}
-	return startCodexProbe("siwc", req, evaluateSIWC, &records.SIWC)
+	auths, err := selectedCredentials(req.CredentialIDs, req.All)
+	if err != nil {
+		return jsonError(http.StatusBadGateway, err.Error())
+	}
+	auths = slices.DeleteFunc(auths, func(auth credential) bool {
+		return auth.Source != credentialSourceFile || auth.Provider != "codex"
+	})
+	return startCredentialRuns("siwc", req, auths, 1, func(id string) {
+		records.SIWC.add(id, siwcRecord{record: skippedRecord(req.Model)})
+	}, func(ctx context.Context, auth credential, p *progress) {
+		r := evaluateSIWC(ctx, auth, req.Model)
+		if ctx.Err() != nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		records.SIWC.add(auth.ID, r)
+		p.Done++
+		_ = saveStateLocked()
+	})
 }
 
-func evaluateSIWC(ctx context.Context, auth credential, model string) probeRecord {
+func evaluateSIWC(ctx context.Context, auth credential, model string) siwcRecord {
 	started := time.Now()
-	r := probeRecord{record: newRecord(model, started)}
+	r := siwcRecord{record: newRecord(model, started)}
 	// Check persisted credentials immediately before selecting the upstream route.
 	metadata, err := readCodexMetadata(auth)
 	if err != nil {
@@ -59,7 +85,15 @@ func evaluateSIWC(ctx context.Context, auth credential, model string) probeRecor
 		r.Status = "available"
 		return r
 	}
-	r.setProbeError(out, err)
+	message := string(out.Error)
+	if err != nil {
+		message = err.Error()
+		var envelope *EnvelopeError
+		if errors.As(err, &envelope) {
+			message, r.HTTPStatus = envelope.Message, envelope.HTTPStatus
+		}
+	}
+	r.Code, r.Error = siwcErrorDetails(message)
 	r.Status = "failed"
 	switch r.Code {
 	case "subscription_sharing_user_not_eligible":
@@ -84,4 +118,27 @@ func evaluateSIWC(ctx context.Context, auth credential, model string) probeRecor
 		r.Error = "SIWC 检测超时，请稍后重试"
 	}
 	return r
+}
+
+// Only a structured code is evidence. A generic 403 or a message mentioning the code is not.
+func siwcErrorDetails(message string) (code, detail string) {
+	var data struct {
+		Code    string          `json:"code"`
+		Message string          `json:"message"`
+		Detail  string          `json:"detail"`
+		Error   json.RawMessage `json:"error"`
+	}
+	if i := strings.IndexByte(message, '{'); i >= 0 && json.Unmarshal([]byte(message[i:]), &data) == nil {
+		if len(data.Error) > 0 && string(data.Error) != "null" {
+			return siwcErrorDetails(string(data.Error))
+		}
+		if data.Message == "" {
+			data.Message = data.Detail
+		}
+		return truncate(data.Code, 120), truncate(data.Message, 500)
+	}
+	if strings.TrimSpace(message) == "null" {
+		return "", ""
+	}
+	return "", truncate(message, 500)
 }

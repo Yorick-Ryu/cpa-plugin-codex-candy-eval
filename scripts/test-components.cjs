@@ -153,7 +153,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert.deepEqual(run.body.credential_ids, ["workspace-alpha@example.test"]);
     assert.deepEqual(
       run.body.model_catalog["workspace-alpha@example.test"],
-      ["gpt-5.6-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.3-astra"].sort(),
+      ["gpt-5.6-sol", "gpt-6-astra", "gpt-6.1-sol"].sort(),
     );
     assert.equal(run.body.runs, 1);
     assert.equal(run.body.method, "candy");
@@ -389,38 +389,6 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     await wait(() => assert(stat("测试中", 1)));
     await wait(() => assert(body.textContent.includes("SIWC 可用")));
     assert(!requests.some(r => r.path.includes("/siwc/record?")), "SIWC records are already complete in state");
-    fireEvent.click(role("tab", "Persistent 检测"));
-    await wait(() => assert(role("tabpanel", "Persistent 检测")));
-    assert(stat("当前凭证", 4));
-    assert(!body.textContent.includes("supplier-a.example.test"));
-    assert(!queryByRole(body, "combobox", {name:"模型"}));
-    assert.deepEqual([...body.querySelectorAll(".control-form output")].map(el => el.textContent), ["gpt-6.3-astra", "disabled"]);
-    fireEvent.click(role("button", "测试全部 (3)"));
-    await wait(() => assert(stat("测试中", 3)));
-    const probe = requests.find(r => r.path.endsWith("/persistent/run")).body;
-    assert.equal(probe.model, "gpt-6.3-astra");
-    assert.equal(probe.effort, "disabled");
-    assert.equal(probe.credential_ids.length, 3);
-    assert.equal(probe.runs, undefined);
-    await wait(() => assert(stat("含历史记录", 3)));
-    const alphaRow = role("checkbox", "选择 workspace-alpha@example.test").closest("tr");
-    assert(alphaRow.textContent.includes("疑似降智"));
-    assert(body.textContent.includes("未发现异常"));
-    const expand = within(alphaRow).queryByRole("button", {name:"展开行"});
-    if (expand) fireEvent.click(expand);
-    await wait(() => assert(role("button", "查看详情")));
-    fireEvent.click(role("button", "查看详情"));
-    await wait(() => assert(role("dialog", "Persistent 检测详情").textContent.includes("unsupported_value")));
-    assert(!requests.some(r => r.path.includes("/persistent/record?")));
-    fireEvent.click(within(role("dialog", "Persistent 检测详情")).getByRole("button", {name:"关闭"}));
-    await wait(() => assert(!queryByRole(body, "dialog", {name:"Persistent 检测详情"})));
-    fireEvent.click(role("button", "清空Persistent 检测记录"));
-    const clearProbe = await wait(() => role("dialog", "清空Persistent 检测记录？"));
-    fireEvent.click(within(clearProbe).getByRole("button", { name: "清空记录" }));
-    await wait(() => assert(stat("含历史记录", 0)));
-    assert(requests.some(r => r.path.endsWith("/persistent/records") && r.method === "DELETE"));
-    fireEvent.click(role("tab", "SIWC 检测"));
-    await wait(() => assert(body.textContent.includes("SIWC 可用")));
     if (hosted) {
       assert(requests.filter(r => !r.path.startsWith("/v1/models")).every(r => r.authorization === undefined), "hosted management requests use the OMC session");
       assert.equal(dom.window.localStorage.getItem("omcpa-codex-candy-eval.catalog.v1"), null, "shared session catalogs stay in memory");

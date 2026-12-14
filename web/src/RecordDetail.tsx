@@ -67,10 +67,7 @@ export function RecordDetail({
     <div className="record-detail">
       <RecordMeta record={r} />
       <StatusLabel tone={state.tone}>{state.label}</StatusLabel>
-      {test === "persistent" && <p className="mono">reasoning.effort = "disabled"</p>}
-      {(test === "siwc" || test === "persistent") && (r.code || r.http_status || r.param) && (
-        <p className="mono">{[r.code, r.param, r.http_status && `HTTP ${r.http_status}`].filter(Boolean).join(" · ")}</p>
-      )}
+      {test === "siwc" && (r.code || r.http_status) && <p className="mono">{r.code}{r.http_status ? ` · HTTP ${r.http_status}` : ""}</p>}
       {r.error && <Notice type="error" showIcon title={r.error} />}
       {(test === "candy" || test === "ciallo") && <Answer record={r} />}
       {test === "pelican" && r.html && (

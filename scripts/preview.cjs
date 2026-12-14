@@ -4,7 +4,7 @@ const path = require("node:path");
 const http = require("node:http");
 const web = path.join(__dirname, "../internal/plugin/web");
 const read = (n) => fs.readFileSync(path.join(web, n), "utf8");
-const models = ["gpt-6.1-sol", "gpt-6-astra", "gpt-5.6-sol", "gpt-6.3-astra"];
+const models = ["gpt-6.1-sol", "gpt-6-astra", "gpt-5.6-sol"];
 const result = (ok, error) => ({
   time: "2026-10-17T12:30:00Z",
   model: models[0],
@@ -76,7 +76,6 @@ const auths = [
   source: "auth_files",
   provider: "codex",
   plan_type,
-  persistent: [],
   siwc_bound: i < 2,
   use_siwc: i === 0,
   siwc: i === 0 ? [{time: "2026-10-17T12:30:00Z", model: models[0], status: "restricted", code: "subscription_sharing_user_not_eligible", error: "订阅共享受限", http_status:403}] : [],
@@ -87,7 +86,6 @@ const auths = [
   pelicans: i === 0 ? [{ ...pl, html: undefined }] : [],
 }));
 const config = {
-  persistent_model: "gpt-6.3-astra",
   detection: {
     requests: 3,
     aliases: {
@@ -209,7 +207,7 @@ const server = http.createServer(async (req, res) => {
                 : "wrong",
         })),
         fingerprints: a.detections,
-        running: a.persistent_running ? {...a.persistent_running, test: "persistent"} : a.siwc_running ? {...a.siwc_running, test: "siwc"} : a.detection_running
+        running: a.siwc_running ? {...a.siwc_running, test: "siwc"} : a.detection_running
           ? { ...a.detection_running, test: "fingerprint" }
           : a.pelican_running
             ? { test: "pelican", done: 0, total: 1 }
@@ -226,20 +224,17 @@ const server = http.createServer(async (req, res) => {
       ? "detection"
       : url.pathname.includes("/pelican/")
         ? "pelican"
-        : url.pathname.includes("/persistent/") ? "persistent"
         : url.pathname.includes("/siwc/") ? "siwc" : "candy";
     const fields = {
       candy: "results",
       detection: "detections",
       pelican: "pelicans",
-      persistent: "persistent",
       siwc: "siwc",
     };
     const running = {
       candy: "running",
       detection: "detection_running",
       pelican: "pelican_running",
-      persistent: "persistent_running",
       siwc: "siwc_running",
     };
     const targets = auths.filter(
@@ -252,7 +247,7 @@ const server = http.createServer(async (req, res) => {
           : {
               method: body.method,
               done: 0,
-              total: test === "persistent" ? 1 : 3,
+              total: 3,
               model: body.model,
             };
       const task = a[running[test]];
@@ -261,10 +256,6 @@ const server = http.createServer(async (req, res) => {
         delete a[running[test]];
         a[fields[test]].push({
           ...{
-            persistent: a.id.startsWith("workspace-alpha") ? {
-              status: "suspected", code: "unsupported_value", param: "reasoning.effort", http_status: 400,
-              error: "Unsupported value: 'disabled' is not supported with the 'gpt-6.3-astra' model.", duration_ms: 85,
-            } : {status: "accepted", duration_ms: 92},
             siwc: {time: new Date().toISOString(), model: body.model, status: "available", duration_ms:25},
             candy: result(true),
             detection,
@@ -292,8 +283,6 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.startsWith(base) && url.pathname.endsWith("/cancel")) {
     for (const a of auths) {
-      if (!body.credential_ids?.includes(a.id)) continue;
-      delete a.persistent_running;
       delete a.detection_running;
     }
     return send(res, { ok: true });
@@ -306,14 +295,13 @@ const server = http.createServer(async (req, res) => {
     for (const a of auths) {
       const fields =
         url.pathname === base + "/records"
-          ? ["results", "detections", "pelicans", "siwc", "persistent"]
+          ? ["results", "detections", "pelicans"]
           : [
               url.pathname.includes("/fingerprint/")
                 ? "detections"
                 : url.pathname.includes("/pelican/")
                   ? "pelicans"
-                  : url.pathname.includes("/persistent/") ? "persistent"
-                  : url.pathname.includes("/siwc/") ? "siwc" : "results",
+                  : "results",
             ];
       for (const field of fields) {
         const method = url.searchParams.get("method");

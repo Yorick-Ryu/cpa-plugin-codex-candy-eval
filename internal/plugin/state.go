@@ -34,23 +34,17 @@ func recent[T any](h history[T]) history[T] {
 
 // state is everything the plugin persists, in the layout of schema stateSchemaVersion.
 type state struct {
-	SchemaVersion int                        `json:"schema_version"`
-	Candies       history[candyRecord]       `json:"candies"`
-	Fingerprints  history[fingerprintRecord] `json:"fingerprints"`
-	Pelicans      history[pelicanRecord]     `json:"pelicans"`
-	Persistent    history[probeRecord]       `json:"persistent"`
-	SIWC          history[probeRecord]       `json:"siwc"`
+	// Keep retired records opaque on disk. They are never served or evaluated.
+	RetiredHistory json.RawMessage            `json:"persistent,omitempty"`
+	SchemaVersion  int                        `json:"schema_version"`
+	Candies        history[candyRecord]       `json:"candies"`
+	Fingerprints   history[fingerprintRecord] `json:"fingerprints"`
+	Pelicans       history[pelicanRecord]     `json:"pelicans"`
+	SIWC           history[siwcRecord]        `json:"siwc"`
 }
 
 func emptyState() state {
-	return state{
-		SchemaVersion: stateSchemaVersion,
-		Candies:       history[candyRecord]{},
-		Fingerprints:  history[fingerprintRecord]{},
-		Pelicans:      history[pelicanRecord]{},
-		Persistent:    history[probeRecord]{},
-		SIWC:          history[probeRecord]{},
-	}
+	return state{SchemaVersion: stateSchemaVersion, Candies: history[candyRecord]{}, Fingerprints: history[fingerprintRecord]{}, Pelicans: history[pelicanRecord]{}, SIWC: history[siwcRecord]{}}
 }
 
 // record is what the records of every test have.
@@ -198,10 +192,8 @@ func clearRecordsResponse(test string) managementResponse {
 			}
 		}
 		records.Candies = kept
-	case "persistent":
-		records.Persistent = history[probeRecord]{}
 	case "siwc":
-		records.SIWC = history[probeRecord]{}
+		records.SIWC = history[siwcRecord]{}
 	case "candy":
 		records.Candies = history[candyRecord]{}
 	case "fingerprint":
