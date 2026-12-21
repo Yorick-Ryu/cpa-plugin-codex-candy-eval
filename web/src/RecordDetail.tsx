@@ -82,11 +82,7 @@ export function RecordDetail({
         <>
           {r.attribution && a.decision !== "not_model" && (
             <>
-              <p className="secondary">
-                {state.tone === "success"
-                  ? "与测试模型一致"
-                  : "与测试模型不一致"}
-              </p>
+              {state.comparison && <p className="secondary">{state.comparison}</p>}
               <DetailList
                 size="small"
                 bordered
@@ -115,7 +111,9 @@ export function RecordDetail({
               />
               {a.probability == null && (
                 <p className="secondary">
-                  有效回答不足三条，仅给出排名，不计算归因概率。
+                  {a.decision === "partial" || r.status === "partial"
+                    ? "有效回答不足三条，仅给出排名，不计算归因概率。"
+                    : "评分未校准，不计算归因概率。"}
                 </p>
               )}
               <h3>候选模型排行</h3>

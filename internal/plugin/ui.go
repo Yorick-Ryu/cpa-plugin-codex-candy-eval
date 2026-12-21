@@ -41,7 +41,7 @@ var omcLicense string
 
 var uiHTML = func() []byte {
 	config, _ := json.Marshal(map[string]any{
-		"detection":        map[string]any{"requests": fingerprint.ChallengeCount, "aliases": fingerprintAliases},
+		"detection":        map[string]any{"requests": fingerprint.ChallengeCount},
 		"pelican_variants": pelicanVariants,
 	})
 	return []byte(strings.NewReplacer(
@@ -49,7 +49,7 @@ var uiHTML = func() []byte {
 		"<!--PLUGIN_VERSION-->", pluginVersion,
 		"<!--CANDY_PROMPT-->", html.EscapeString(candyPrompt),
 		"<!--PELICAN_PROMPT-->", html.EscapeString(pelicanVariants[0].Prompt),
-		"<!--DETECTOR_LICENSE-->", "<!-- LM Fingerpoint Detector\n"+fingerprint.License+"-->",
+		"<!--DETECTOR_LICENSE-->", "<!-- Dubias\n"+fingerprint.License+"-->",
 		"<!--OMC_LICENSE-->", "<!-- Oh My CPA components\n"+omcLicense+"-->",
 		"/*REACT_CONFIG*/{}", string(config),
 		"/*MARKDOWN_SCRIPT*/", markdownScript,

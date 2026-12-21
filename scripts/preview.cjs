@@ -22,6 +22,7 @@ const result = (ok, error) => ({
 const detection = {
   ...result(true),
   id: "detection-demo",
+  model_match: true,
   status: "completed",
   concurrency: 3,
   attribution: {
@@ -86,13 +87,7 @@ const auths = [
   pelicans: i === 0 ? [{ ...pl, html: undefined }] : [],
 }));
 const config = {
-  detection: {
-    requests: 3,
-    aliases: {
-      "gpt-6.1-sol": "gpt-6-astra",
-      "deepseek-flash": "deepseek-v4.1-flash-1017",
-    },
-  },
+  detection: { requests: 3 },
 };
 function page() {
   let html = read("ui.html");

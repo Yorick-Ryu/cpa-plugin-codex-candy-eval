@@ -70,6 +70,7 @@ import {
 import {
   runBlocker,
   compareCredentialPriority,
+  modelChoices,
   busy,
   provider,
   tests,
@@ -505,14 +506,12 @@ function EvaluationApp() {
             <Tooltip title={r?.error || ""}>
               <StatusLabel tone={s.tone}>{s.label}</StatusLabel>
             </Tooltip>
-            {active === "detection" &&
-              r?.attribution &&
-              r.attribution.decision !== "not_model" && (
-                <span className="secondary">
-                  {s.tone === "success" ? "与测试模型一致" : "与测试模型不一致"}
-                  {r.status === "partial" ? " · 部分结果" : ""}
-                </span>
-              )}
+            {s.comparison && (
+              <span className="secondary">
+                {s.comparison}
+                {r?.status === "partial" ? " · 部分结果" : ""}
+              </span>
+            )}
             {r && (
               <>
                 <span className="secondary mono result-model">
@@ -901,9 +900,7 @@ function EvaluationApp() {
         </Panel>
       </main>
     );
-  const modelOptions = models
-    .filter((m) => (active === "detection" ? !/[()]/.test(m) : true))
-    .map((value) => ({ value, label: value }));
+  const modelOptions = modelChoices(models, active);
   return (
     <main className="evaluation-page">
       <div className="standalone-heading">
@@ -1037,14 +1034,14 @@ function EvaluationApp() {
                         36 道挑战中随机抽取 3 道进行比对。
                       </p>
                       <p>
-                        评分会检查相邻数字的变化，以及相隔最多三位的数字有多接近。序列特征不像语言模型时不生成排名。三条回答有效时给出归因概率，一两条有效时只给出排名。概率仅在参考库模型之间分配，不能证明模型身份。
+                        三条回答都有效时，评分器会平衡各模型的参考样本权重，根据数字转移、连续三元组和跳幅变化对初排前四名重新评分。只有一两条有效回答时，仅显示初排结果。序列特征不像语言模型时不生成排名。归因概率仅在参考库模型之间分配，不能证明模型身份。
                       </p>
                       <a
-                        href="https://github.com/Ikaleio/lm-detector"
+                        href="https://github.com/Ikaleio/dubias"
                         target="_blank"
                         rel="noreferrer"
                       >
-                        LM Fingerpoint Detector <ExternalLink size={12} />
+                        Dubias <ExternalLink size={12} />
                       </a>
                     </div>
                   ),

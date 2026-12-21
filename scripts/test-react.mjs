@@ -14,8 +14,14 @@ new Function("module", "exports", bundled.outputFiles[0].text)(
   module,
   module.exports,
 );
-const { parseState, verdict, available, provider, compareCredentialPriority } = module.exports;
-globalThis.window = {CANDY_CONFIG: {detection: {aliases: {"gpt-6.1-sol":"gpt-6-astra", "deepseek-flash":"deepseek-v4.1-flash-1017"}}}};
+const { parseState, verdict, available, provider, compareCredentialPriority, modelChoices } = module.exports;
+const catalog = Object.freeze(["claude-a", "gpt-6.1-sol", "deepseek-flash", "vendor/GPT-6.3-astra", "gpt-6(high)", "gpt-router/other"]);
+for (const test of ["candy", "ciallo", "detection", "pelican", "siwc"]) {
+  const expected = ["gpt-6.1-sol", "vendor/GPT-6.3-astra"];
+  if (test !== "detection") expected.push("gpt-6(high)");
+  expected.push("claude-a", "deepseek-flash", "gpt-router/other");
+  assert.deepEqual(modelChoices(catalog, test), expected.map(value => ({ value, label: value })));
+}
 const auth = {
   id: "synthetic",
   provider: "codex",
@@ -64,6 +70,7 @@ assert.equal(
     {
       status: "completed",
       model: "vendor/gpt-6.1-sol",
+      model_match: true,
       attribution: { prediction: "gpt-6.1-sol" },
     },
     "detection",
@@ -75,6 +82,7 @@ assert.equal(
     {
       status: "completed",
       model: "gpt-6.1-sol",
+      model_match: false,
       attribution: { prediction: "another-model" },
     },
     "detection",
@@ -89,10 +97,13 @@ assert.equal(
   "warn",
 );
 assert.equal(verdict({ status: "cancelled" }, "detection").tone, "neutral");
-for (const [model, prediction] of [["vendor/gpt-6.1-sol", "gpt-6-astra"], ["deepseek-flash", "deepseek-v4.1-flash-1017"]]) {
-  assert.equal(verdict({status:"completed", model, attribution:{prediction}}, "detection").tone,"success");
-}
-assert.equal(verdict({status:"partial", error:"one request failed", model:"gpt-6.1-sol", attribution:{prediction:"gpt-6-astra", probability:null}}, "detection").tone, "success");
+// The same prediction can match an old run and mismatch a new one after an alias change.
+const flash = {status: "completed", model: "deepseek-flash", attribution: {prediction: "deepseek-v4.1-flash-1017"}};
+assert.equal(verdict({...flash, model_match: true}, "detection").comparison, "与测试模型一致");
+assert.equal(verdict({...flash, model_match: false}, "detection").comparison, "与测试模型不一致");
+assert.equal(verdict(flash, "detection").comparison, undefined);
+assert.equal(verdict(flash, "detection").tone, "neutral");
+assert.equal(verdict({status:"partial", error:"one request failed", model:"gpt-6.1-sol", model_match:true, attribution:{prediction:"gpt-6-astra", probability:null}}, "detection").tone, "success");
 assert.throws(() => parseState({auths:[{...auth,detections:null}]}));
 const apiBundle = await build({
   entryPoints: ["web/src/api.ts"],

@@ -214,12 +214,15 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert(requests.some((r) => r.path.endsWith("/cancel")));
     // Partial detections must omit probabilities while retaining rankings and samples.
     detection.status = "partial";
+    detection.model_match = false;
+    detection.attribution.decision = "partial";
     detection.attribution.probability = null;
     for (const candidate of detection.attribution.results)
       candidate.probability = null;
     fireEvent.click(role("button", "查看详情"));
     await wait(() => assert(body.textContent.includes("有效回答不足三条")));
     assert(body.textContent.includes("候选模型排行"));
+    assert(within(role("dialog", "指纹检测详情")).getByText("与测试模型不一致"));
     fireEvent.click(
       within(role("dialog", "指纹检测详情")).getByRole("button", {
         name: "关闭",
@@ -231,6 +234,13 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
         !queryByRole(body, "dialog", { name: "指纹检测详情", exact: true }),
       ),
     );
+    detection.status = "completed";
+    detection.attribution.decision = "";
+    fireEvent.click(role("button", "查看详情"));
+    await wait(() => assert(body.textContent.includes("评分未校准")));
+    assert(!body.textContent.includes("有效回答不足三条"));
+    fireEvent.click(within(role("dialog", "指纹检测详情")).getByRole("button", { name: "关闭" }));
+    await wait(() => assert(!queryByRole(body, "dialog", { name: "指纹检测详情" })));
     detection.attribution.decision = "not_model";
     fireEvent.click(role("button", "查看详情"));
     await wait(() => assert(body.textContent.includes("因此未生成排名")));

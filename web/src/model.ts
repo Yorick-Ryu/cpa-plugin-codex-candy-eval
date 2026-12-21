@@ -25,6 +25,7 @@ export type RecordData = {
   valid?: number;
   errors?: number;
   html?: string;
+  model_match?: boolean;
   attribution?: any;
   samples?: any[];
 };
@@ -132,7 +133,7 @@ export const percent = (value?: number) =>
 export function verdict(
   r: RecordData | undefined,
   test: Test,
-): { label: string; tone: StatusTone } {
+): { label: string; tone: StatusTone; comparison?: string } {
   if (!r) return { label: "尚未测试", tone: "neutral" };
   if (test === "siwc") {
     const states: Record<string, {label: string; tone: StatusTone}> = {
@@ -164,16 +165,24 @@ export function verdict(
   if (!r.attribution) return { label: "暂无归因结果", tone: "neutral" };
   if (r.attribution.decision === "not_model")
     return { label: "不像语言模型回答", tone: "warn" };
-  const match = detectionModelID(r.model) === detectionModelID(r.attribution.prediction);
+  const match = r.model_match;
   return {
     label: r.attribution.prediction_name || r.attribution.prediction || "暂无结果",
-    tone: match ? "success" : "warn",
+    tone: match == null ? "neutral" : match ? "success" : "warn",
+    comparison: match == null ? undefined : match ? "与测试模型一致" : "与测试模型不一致",
   };
 }
-export function detectionModelID(model: string = "") {
-  const id = model.trim().toLowerCase().split("/").pop() || "";
-  const aliases = window.CANDY_CONFIG.detection.aliases as Record<string, string>;
-  return Object.hasOwn(aliases, id) ? aliases[id] : id;
+
+// Only reorder the picker. Keep catalog IDs, saved selections and attribution ranks intact.
+export function modelChoices(models: readonly string[], test: Test) {
+  const gpt: string[] = [];
+  const others: string[] = [];
+  for (const id of models) {
+    if (test === "detection" && /[()]/.test(id)) continue;
+    const name = id.slice(id.lastIndexOf("/") + 1);
+    (/^gpt-/i.test(name) ? gpt : others).push(id);
+  }
+  return [...gpt, ...others].map((value) => ({ value, label: value }));
 }
 
 export function parseState(data: any): Credential[] {

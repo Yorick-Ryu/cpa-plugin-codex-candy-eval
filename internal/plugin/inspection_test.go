@@ -51,4 +51,13 @@ func TestInspection(t *testing.T) {
 		t.Fatalf("finished inspection: %v %s", running, verdicts)
 	}
 
+	// A rolling alias may have changed since this result was recorded.
+	saved := &records.Fingerprints["a"][len(records.Fingerprints["a"])-1]
+	saved.Model = "deepseek-flash"
+	saved.Attribution = &fingerprint.Attribution{Prediction: "deepseek-v4.1-flash-1017"}
+	matched := true
+	saved.ModelMatch = &matched
+	if _, verdicts := report("fingerprint"); verdicts != "a.json=false" {
+		t.Fatalf("inspection ignored the saved model comparison: %s", verdicts)
+	}
 }
