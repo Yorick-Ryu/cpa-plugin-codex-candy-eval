@@ -65,7 +65,7 @@ export const tests: Record<
 > = {
   siwc: {
     label: "SIWC 检测", field: "siwc", scope: "/siwc",
-    description: "检查已绑定并开启 SIWC 的 Codex 凭证是否可用，区分订阅共享受限、额度限制和认证异常。每次检测会发起一次模型请求。",
+    description: "通过 SIWC 发送一次 ciallo，同时检查通道可用性和回复表现。Ciallo 结果仅供初筛。",
   },
   candy: {
     label: "糖果题",
@@ -130,13 +130,19 @@ export const percent = (value?: number) =>
   typeof value === "number" && Number.isFinite(value)
     ? (value * 100).toFixed(1) + "%"
     : "—";
+type ResultLabel = { label: string; tone: StatusTone };
+function cialloLabel(value?: string): ResultLabel {
+  if (value === "pass") return { label: "Ciallo 通过", tone: "success" };
+  if (value === "fail") return { label: "Ciallo 未通过", tone: "danger" };
+  return { label: "Ciallo 无法判断", tone: "neutral" };
+}
 export function verdict(
   r: RecordData | undefined,
   test: Test,
-): { label: string; tone: StatusTone; comparison?: string } {
+): ResultLabel & { comparison?: string; reply?: ResultLabel } {
   if (!r) return { label: "尚未测试", tone: "neutral" };
   if (test === "siwc") {
-    const states: Record<string, {label: string; tone: StatusTone}> = {
+    const states: Record<string, ResultLabel> = {
       available: {label: "SIWC 可用", tone: "success"},
       restricted: {label: "订阅共享受限", tone: "danger"},
       limited: {label: "额度或频率受限", tone: "warn"},
@@ -144,6 +150,8 @@ export function verdict(
       failed: {label: "检测未完成", tone: "danger"},
       skipped: {label: "已跳过", tone: "neutral"},
     };
+    if (r.status === "available" && r.verdict)
+      return { ...states.available, reply: cialloLabel(r.verdict) };
     return states[r.status || "failed"] || states.failed;
   }
   if (r.skipped || r.status === "skipped")
@@ -155,9 +163,7 @@ export function verdict(
       tone: "danger",
     };
   if (test === "ciallo" || (test === "candy" && r.method === "ciallo")) {
-    if (r.verdict === "pass") return { label: "Ciallo 通过", tone: "success" };
-    if (r.verdict === "fail") return { label: "Ciallo 未通过", tone: "danger" };
-    return { label: "Ciallo 无法判断", tone: "neutral" };
+    return cialloLabel(r.verdict);
   }
   if (test === "candy")
     return { label: r.ok ? "答对" : "答错", tone: r.ok ? "success" : "danger" };

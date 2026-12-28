@@ -56,6 +56,10 @@ func TestSIWCProbe(t *testing.T) {
 				if body["store"] != false || body["stream"] != true || len(body["input"].([]any)) != 1 || body["tools"] != nil {
 					t.Fatalf("invalid probe body: %v", body)
 				}
+				input := body["input"].([]any)[0].(map[string]any)
+				if input["role"] != "user" || input["content"] != "ciallo" {
+					t.Fatalf("unexpected SIWC prompt: %v", input)
+				}
 				if tc.httpStatus != 0 {
 					return nil, &EnvelopeError{Code: "host_callback_failed", Message: tc.response, HTTPStatus: tc.httpStatus}
 				}
@@ -65,8 +69,42 @@ func TestSIWCProbe(t *testing.T) {
 			if r.Status != tc.status || r.Code != tc.code || r.HTTPStatus != tc.httpStatus || calls != 1 {
 				t.Fatalf("record=%+v calls=%d", r, calls)
 			}
-			if tc.name == "completed" && (r.InputTokens != 3 || r.OutputTokens != 1) {
-				t.Fatalf("lost usage: %+v", r)
+			if tc.name == "completed" {
+				if r.InputTokens != 3 || r.OutputTokens != 1 || r.Verdict != "inconclusive" {
+					t.Fatalf("unexpected completion without text: %+v", r)
+				}
+			} else if r.Answer != "" || r.Verdict != "" || r.VerdictRule != "" {
+				t.Fatalf("failed requests cannot be graded: %+v", r)
+			}
+		})
+	}
+}
+
+func TestSIWCCialloVerdict(t *testing.T) {
+	for _, tc := range []struct{ answer, verdict string }{
+		{"Ciallo～ 👋", "pass"},
+		{"CIAO!", "fail"},
+		{"Ciallo or ciao?", "inconclusive"},
+		{"Hello!", "inconclusive"},
+	} {
+		t.Run(tc.answer, func(t *testing.T) {
+			setupTest(t)
+			calls := 0
+			hostCall = streamHost(func(method string, _ any) (json.RawMessage, error) {
+				switch method {
+				case "host.auth.get":
+					return siwcMetadata(true), nil
+				case "host.model.execute_stream":
+					calls++
+					return mockModelResponse(tc.answer), nil
+				default:
+					t.Fatalf("unexpected call %s", method)
+					return nil, nil
+				}
+			})
+			r := evaluateSIWC(context.Background(), credential{ID: "bound", AuthIndex: "index", Source: credentialSourceFile, Provider: "codex"}, "model")
+			if calls != 1 || r.Status != "available" || r.Verdict != tc.verdict || r.VerdictRule != cialloVerdictRule || r.Answer != tc.answer {
+				t.Fatalf("record=%+v calls=%d", r, calls)
 			}
 		})
 	}
@@ -119,7 +157,7 @@ func TestSIWCSelection(t *testing.T) {
 		case "host.auth.get":
 			return siwcMetadata(true), nil
 		case "host.model.execute_stream":
-			return mockModelResponse("OK"), nil
+			return mockModelResponse("Ciallo!"), nil
 		default:
 			t.Fatalf("unexpected call %s", method)
 			return nil, nil
@@ -131,6 +169,9 @@ func TestSIWCSelection(t *testing.T) {
 	tasks.Wait()
 	if len(records.SIWC["bound"]) != 1 || len(records.SIWC["other"]) != 0 {
 		t.Fatal("selection was not restricted to bound Codex credentials")
+	}
+	if records.SIWC["bound"][0].Verdict != "pass" || len(records.Candies["bound"]) != 0 {
+		t.Fatal("SIWC grading must stay in SIWC history")
 	}
 	if r := siwcRunResponse([]byte(`{"credential_ids":["other"],"model":"model"}`)); r.StatusCode != 400 {
 		t.Fatal("accepted an unrelated credential")

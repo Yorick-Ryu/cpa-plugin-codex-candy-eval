@@ -83,7 +83,7 @@ import {
   type RecordData,
   type Test,
 } from "./model";
-import { Answer, RecordDetail, RecordMeta } from "./RecordDetail";
+import { Answer, RecordDetail, RecordMeta, ResultLabels } from "./RecordDetail";
 import { PelicanPreview } from "./PelicanPreview";
 import "./style.css";
 const config = window.CANDY_CONFIG;
@@ -503,9 +503,7 @@ function EvaluationApp() {
           </>
         ) : (
           <>
-            <Tooltip title={r?.error || ""}>
-              <StatusLabel tone={s.tone}>{s.label}</StatusLabel>
-            </Tooltip>
+            <ResultLabels state={s} error={r?.error} />
             {s.comparison && (
               <span className="secondary">
                 {s.comparison}
@@ -814,7 +812,7 @@ function EvaluationApp() {
                 title: "结果",
                 render: (_: unknown, r: RecordData) => {
                   const s = verdict(r, active);
-                  return <StatusLabel tone={s.tone}>{s.label}</StatusLabel>;
+                  return <ResultLabels state={s} />;
                 },
               },
               {
@@ -1026,7 +1024,10 @@ function EvaluationApp() {
                           : promptText(active + "-prompt")}
                     </PromptText>
                   ) : active === "siwc" ? (
-                    <p>检测会通过所选凭证的 SIWC 通道发送一次简短请求。请先绑定 SIWC 并开启「使用 SIWC」。仅根据明确的错误代码区分订阅共享受限，普通 403 不会被判定为该限制。</p>
+                    <div className="principle">
+                      <p>请先绑定 SIWC 并开启「使用 SIWC」。请求正常完成即显示“SIWC 可用”。只有明确的错误码才会标记为订阅共享受限。</p>
+                      <p>回复只含独立词 ciallo 时通过，只含 ciao 时未通过。两者都出现或都没出现时无法判断。请求失败时不判分。</p>
+                    </div>
                   ) : (
                     <div className="principle">
                       <p>

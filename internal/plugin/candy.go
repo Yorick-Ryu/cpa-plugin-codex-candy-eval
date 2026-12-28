@@ -10,6 +10,7 @@ import (
 )
 
 const candyMaxRuns = 10
+const cialloPrompt = "ciallo"
 
 const candyPrompt = `不使用任何外部工具回答以下问题：
 
@@ -89,7 +90,7 @@ func evaluateCandyMethod(ctx context.Context, auth credential, model, effort, me
 	r := candyRecord{record: newRecord(model, started), Effort: effort, Method: method}
 	prompt := candyPrompt
 	if method == "ciallo" {
-		prompt = "ciallo"
+		prompt = cialloPrompt
 	}
 	out, attempts, err := askCodex(ctx, auth, model, effort, "", prompt, answerTimeout, nil)
 	r.DurationMS, r.Attempts, r.usage = time.Since(started).Milliseconds(), attempts, out.usage

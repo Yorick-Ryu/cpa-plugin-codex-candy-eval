@@ -188,6 +188,11 @@ for (const change of [{siwc_bound:false}, {use_siwc:false}, {source:"ai_provider
   assert(module.exports.runBlocker({...siwc,...change}, "siwc"));
 for (const [status,label,tone] of [["available","SIWC 可用","success"],["restricted","订阅共享受限","danger"],["limited","额度或频率受限","warn"],["auth_error","认证异常","danger"],["failed","检测未完成","danger"]])
   assert.deepEqual(verdict({status,error:status === "available" ? undefined : "fixture"},"siwc"),{label,tone});
+for (const [value, label, tone] of [["pass", "Ciallo 通过", "success"], ["fail", "Ciallo 未通过", "danger"], ["inconclusive", "Ciallo 无法判断", "neutral"]]) {
+  assert.deepEqual(verdict({status:"available", verdict:value}, "siwc"),
+    {label:"SIWC 可用", tone:"success", reply:{label, tone}});
+}
+assert.equal(verdict({status:"limited", verdict:"fail"}, "siwc").reply, undefined);
 const parsedSIWC = parseState({credentials:[{...siwc,candies:[],fingerprints:[],running:{test:"siwc",done:0,total:1}}]})[0];
 assert.equal(module.exports.busy(parsedSIWC),true);
 assert.equal(module.exports.progress(parsedSIWC,"siwc").total,1);

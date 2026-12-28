@@ -4,6 +4,8 @@ import {
   Notice,
   ProgressMeter,
   RecordTable,
+  Stack,
+  Tooltip,
 } from "./presentation";
 import React, { useMemo } from "react";
 
@@ -54,6 +56,16 @@ export function RecordMeta({ record: r }: { record: RecordData }) {
     </div>
   );
 }
+export function ResultLabels({ state, error }: { state: ReturnType<typeof verdict>; error?: string }) {
+  const status = <StatusLabel tone={state.tone}>{state.label}</StatusLabel>;
+  if (!state.reply) return error ? <Tooltip title={error}>{status}</Tooltip> : status;
+  return (
+    <Stack wrap>
+      {status}
+      <StatusLabel tone={state.reply.tone}>{state.reply.label}</StatusLabel>
+    </Stack>
+  );
+}
 export function RecordDetail({
   record: r,
   test,
@@ -66,7 +78,10 @@ export function RecordDetail({
   return (
     <div className="record-detail">
       <RecordMeta record={r} />
-      <StatusLabel tone={state.tone}>{state.label}</StatusLabel>
+      <ResultLabels state={state} />
+      {test === "siwc" && state.reply && (
+        r.answer ? <Answer record={r} /> : <p className="secondary">模型未返回文本</p>
+      )}
       {test === "siwc" && (r.code || r.http_status) && <p className="mono">{r.code}{r.http_status ? ` · HTTP ${r.http_status}` : ""}</p>}
       {r.error && <Notice type="error" showIcon title={r.error} />}
       {(test === "candy" || test === "ciallo") && <Answer record={r} />}

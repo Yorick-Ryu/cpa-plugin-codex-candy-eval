@@ -397,7 +397,19 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     fireEvent.click(role("button", "测试所选 (1)"));
     await wait(() => assert(requests.some(r => r.path.endsWith("/siwc/run") && r.body?.credential_ids?.[0] === "workspace-beta@example.test")));
     await wait(() => assert(stat("测试中", 1)));
-    await wait(() => assert(body.textContent.includes("SIWC 可用")));
+    await wait(() => {
+      const result = within(body).getByText("SIWC 可用", {selector: ".result-cell .status-label-text"});
+      assert(within(result.closest(".result-cell")).getByText("Ciallo 未通过"));
+    });
+    fireEvent.input(search, { target: { value: "workspace-beta" } });
+    await wait(() => assert(stat("当前凭证", 1)));
+    fireEvent.click(role("button", "展开行"));
+    await wait(() => assert(body.querySelector(".history").textContent.includes("Ciallo 未通过")));
+    fireEvent.click(role("button", "查看详情"));
+    const siwcDetail = await wait(() => role("dialog", "SIWC 检测详情"));
+    assert(within(siwcDetail).getByText("SIWC 可用"));
+    assert(within(siwcDetail).getByText("Ciallo 未通过"));
+    assert(within(siwcDetail).getByText("Ciao! 👋"));
     assert(!requests.some(r => r.path.includes("/siwc/record?")), "SIWC records are already complete in state");
     if (hosted) {
       assert(requests.filter(r => !r.path.startsWith("/v1/models")).every(r => r.authorization === undefined), "hosted management requests use the OMC session");

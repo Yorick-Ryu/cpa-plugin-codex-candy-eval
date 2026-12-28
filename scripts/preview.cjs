@@ -251,7 +251,8 @@ const server = http.createServer(async (req, res) => {
         delete a[running[test]];
         a[fields[test]].push({
           ...{
-            siwc: {time: new Date().toISOString(), model: body.model, status: "available", duration_ms:25},
+            siwc: {time: new Date().toISOString(), model: body.model, status: "available", duration_ms:25,
+              answer: "Ciao! 👋", verdict: "fail", verdict_rule: "ciallo-word-v1"},
             candy: result(true),
             detection,
             pelican: { ...pl, html: undefined },

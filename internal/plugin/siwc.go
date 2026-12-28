@@ -15,8 +15,11 @@ const siwcOffMessage = "请先开启「使用 SIWC」；关闭时 CPA 会使用�
 
 type siwcRecord struct {
 	record
-	Code       string `json:"code,omitempty"`
-	HTTPStatus int    `json:"http_status,omitempty"`
+	Answer      string `json:"answer,omitempty"`
+	Verdict     string `json:"verdict,omitempty"`
+	VerdictRule string `json:"verdict_rule,omitempty"`
+	Code        string `json:"code,omitempty"`
+	HTTPStatus  int    `json:"http_status,omitempty"`
 }
 
 func siwcRunResponse(body []byte) managementResponse {
@@ -73,7 +76,7 @@ func evaluateSIWC(ctx context.Context, auth credential, model string) siwcRecord
 	// No Codex client markers or Responses Lite context: those select the outer OAuth partition.
 	body := map[string]any{
 		"model": model, "store": false, "stream": true,
-		"input": []map[string]string{{"role": "user", "content": "Reply with OK."}},
+		"input": []map[string]string{{"role": "user", "content": cialloPrompt}},
 	}
 	out, err := executeResponse(ctx, auth, model, body, http.Header{
 		"Content-Type": {"application/json"}, "Accept": {"text/event-stream"},
@@ -82,7 +85,15 @@ func evaluateSIWC(ctx context.Context, auth credential, model string) siwcRecord
 	r.DurationMS = time.Since(started).Milliseconds()
 	r.usage = out.tokenUsage()
 	if err == nil && out.completed() {
+		// Completion establishes availability even when there is no text to grade.
 		r.Status = "available"
+		if reply, err := answerOf(out); err == nil {
+			r.Answer = truncate(reply.Answer, 4000)
+			r.Verdict = classifyCiallo(reply.Answer)
+		} else {
+			r.Verdict = "inconclusive"
+		}
+		r.VerdictRule = cialloVerdictRule
 		return r
 	}
 	message := string(out.Error)
