@@ -59,6 +59,7 @@ func TestStateMigration(t *testing.T) {
 			"detections":{"a":[{"id":"1","time":"` + at + `","model":"m","status":"partial"}]},
 			"pelicans":{"a":[{"id":"2","time":"` + at + `","html":"<svg></svg>"},{"id":"3","time":"` + at + `","skipped":true,"error":"unsupported"}]}}`,
 		"0.4.5": `{"schema_version":2,"candies":{"a":[{"id":"old","status":"correct"}]}}`,
+		"0.4.9": `{"schema_version":3,"candies":{},"siwc":{"a":[{"id":"old","status":"available"}]}}`,
 		"0.3":   `{"results":{},"fingerprints":{"a":[{"id":"probe","mode":"probe","attribution":{"results":{}}}]},"modeltraces":{"a":[{}]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -72,6 +73,11 @@ func TestStateMigration(t *testing.T) {
 				version = 2
 				if records.SIWC == nil || len(records.Candies["a"]) != 1 {
 					t.Fatal("SIWC migration lost existing history")
+				}
+			} else if name == "0.4.9" {
+				version = 3
+				if records.Audios == nil || len(records.SIWC["a"]) != 1 {
+					t.Fatal("audio migration lost existing history")
 				}
 			} else if name == "0.3" {
 				if storageError != "" || len(records.Candies) != 0 || len(records.Fingerprints) != 0 {
@@ -129,13 +135,25 @@ func TestSIWCMigrationPreservesCiallo(t *testing.T) {
 		t.Fatal(storageError)
 	}
 	r := records.Candies["a"][0]
-	if r.Method != "ciallo" || r.Verdict != "pass" || r.Answer != "Ciallo～ 👋" || records.SchemaVersion != 3 {
+	if r.Method != "ciallo" || r.Verdict != "pass" || r.Answer != "Ciallo～ 👋" || records.SchemaVersion != stateSchemaVersion {
 		t.Fatal("SIWC migration changed Ciallo history")
 	}
 	records, loaded = emptyState(), false
 	loadState()
-	if records.Candies["a"][0].Answer != r.Answer || records.SIWC == nil {
+	if records.Candies["a"][0].Answer != r.Answer || records.SIWC == nil || records.Audios == nil {
 		t.Fatal("migrated history did not survive reload")
+	}
+}
+
+func TestAudioMigrationPreservesCLIAndSIWC(t *testing.T) {
+	data := []byte(`{"schema_version":3,"candies":{"a":[{"method":"ciallo","runner":"codex_cli","verdict":"pass"}]},"siwc":{"a":[{"status":"available","verdict":"fail"}]}}`)
+	s, version, err := readState(data)
+	if err != nil || version != 3 || s.SchemaVersion != 4 || s.Audios == nil || len(s.Audios) != 0 {
+		t.Fatalf("unexpected audio migration from schema %d: %v", version, err)
+	}
+	if len(s.Candies["a"]) != 1 || s.Candies["a"][0].Runner != cliRunner || s.Candies["a"][0].Verdict != "pass" ||
+		len(s.SIWC["a"]) != 1 || s.SIWC["a"][0].Verdict != "fail" {
+		t.Fatal("audio migration changed CLI or SIWC history")
 	}
 }
 

@@ -42,6 +42,7 @@ var omcLicense string
 var uiHTML = func() []byte {
 	config, _ := json.Marshal(map[string]any{
 		"detection":        map[string]any{"requests": fingerprint.ChallengeCount},
+		"audio_prompt":     audioPrompt,
 		"pelican_variants": pelicanVariants,
 	})
 	return []byte(strings.NewReplacer(

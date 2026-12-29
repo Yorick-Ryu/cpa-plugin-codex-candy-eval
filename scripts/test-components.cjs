@@ -153,8 +153,9 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert.deepEqual(run.body.credential_ids, ["workspace-alpha@example.test"]);
     assert.deepEqual(
       run.body.model_catalog["workspace-alpha@example.test"],
-      ["gpt-5.6-sol", "gpt-6-astra", "gpt-6.1-sol"].sort(),
+      ["gpt-5.6-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.3-astra"].sort(),
     );
+    assert.equal(run.body.model, "gpt-6.1-sol", "keep the saved model");
     assert.equal(run.body.runs, 1);
     assert.equal(run.body.method, "candy");
     fireEvent.click(role("button", "展开行"));
@@ -350,6 +351,34 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
       ),
     );
     assert.equal(requests.filter((r) => r.method === "DELETE").length, 0);
+    fireEvent.click(role("tab", "音频检测"));
+    await wait(() => assert(role("tabpanel", "音频检测")));
+    fireEvent.click(role("button", "测试全部 (1)"));
+    const audioRun = await wait(() => {
+      const req = requests.find(r => r.path.endsWith("/audio/run"));
+      assert(req);
+      return req;
+    });
+    assert.equal(audioRun.body.model, "gpt-6.3-astra");
+    assert.equal(audioRun.body.runner, undefined);
+    assert.equal(audioRun.body.effort, undefined);
+    await wait(() => assert(role("button", "停止")));
+    await wait(() => assert(within(body).getByText("听到音频", {selector: ".result-cell .status-label-text"})));
+    if (queryByRole(body, "button", {name: "展开行", exact: true}))
+      fireEvent.click(role("button", "展开行"));
+    fireEvent.click(await wait(() => role("button", "查看详情")));
+    const audioDetail = await wait(() => role("dialog", "音频检测详情"));
+    assert(within(audioDetail).getByText("LSLLSL"));
+    assert(!requests.some(r => r.path.includes("/audio/record?")));
+    fireEvent.click(within(audioDetail).getByRole("button", {name:"关闭", exact:true}));
+    await wait(() => assert(!queryByRole(body, "dialog", {name:"音频检测详情"})));
+    fireEvent.click(role("button", "清空音频检测记录"));
+    const confirmAudio = await wait(() => role("dialog", "清空音频检测记录？"));
+    fireEvent.click(within(confirmAudio).getByRole("button", {name:"清空记录"}));
+    await wait(() => assert(requests.some(r => r.method === "DELETE" && r.path.endsWith("/audio/records"))));
+    await wait(() => assert(role("button", "清空音频检测记录").disabled));
+    fireEvent.click(role("tab", "糖果题"));
+    await wait(() => assert(!role("button", "清空糖果题记录").disabled));
     for (const [id, priority] of [
       ["supplier-a", 1000],
       ["supplier-b", 2000],
@@ -424,7 +453,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     }
     assert.deepEqual(errors, []);
     console.log(
-      "Shipped React UI passed: search, selection, run and polling, history, detection ranking, partial/not-model outcomes and cancellation, sandboxed pelican, clear confirmation.",
+      "Shipped React UI passed: search, selection, run and polling, history, detection ranking, partial/not-model outcomes and cancellation, sandboxed pelican, audio run, detail and isolated clear.",
     );
   } finally {
     dom.window.close();

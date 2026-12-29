@@ -1,5 +1,5 @@
 import type { StatusTone } from "./omc/common/StatusLabel";
-export type Test = "candy" | "ciallo" | "detection" | "pelican" | "siwc";
+export type Test = "candy" | "ciallo" | "detection" | "audio" | "pelican" | "siwc";
 export type RecordData = {
   code?: string;
   http_status?: number;
@@ -41,6 +41,8 @@ export type Credential = {
   plan_type?: string;
   siwc_bound?: boolean;
   use_siwc?: boolean;
+  audios: RecordData[];
+  audio_running?: any;
   siwc: RecordData[];
   siwc_running?: any;
   priority: number;
@@ -59,7 +61,7 @@ export const tests: Record<
   Test,
   {
     label: string;
-    field: "results" | "detections" | "pelicans" | "siwc";
+    field: "results" | "detections" | "audios" | "pelicans" | "siwc";
     scope: string;
     description: string;
   }
@@ -84,6 +86,12 @@ export const tests: Record<
     scope: "/fingerprint",
     description: "通过三次随机数字挑战，识别参考库中最接近的模型与家族。",
   },
+  audio: {
+    label: "音频检测",
+    field: "audios",
+    scope: "/audio",
+    description: "发送一段长短不同的蜂鸣音，检查模型能否识别音频输入。",
+  },
   pelican: {
     label: "画鹈鹕",
     field: "pelicans",
@@ -95,6 +103,7 @@ export const busy = (a: Credential) =>
   !!(
     a.running ||
     a.detection_running ||
+    a.audio_running ||
     a.pelican_running ||
     a.siwc_running
   );
@@ -103,6 +112,7 @@ export const available = (a: Credential) =>
 export const progress = (a: Credential, test: Test) =>
   (test === "candy" || test === "ciallo")
     ? ((a.running?.method || "candy") === test ? a.running : undefined)
+    : test === "audio" ? a.audio_running
     : test === "detection" ? a.detection_running : test === "siwc" ? a.siwc_running : a.pelican_running;
 
 export const provider = (a: Credential) =>
@@ -163,6 +173,12 @@ export function verdict(
       label: (test === "candy" || test === "ciallo") ? "请求出错" : "测试失败",
       tone: "danger",
     };
+  if (test === "audio") {
+    if (r.status === "heard") return { label: "听到音频", tone: "success" };
+    if (r.status === "unsupported") return { label: "不支持音频", tone: "warn" };
+    if (r.status === "unheard") return { label: "没听到", tone: "danger" };
+    return { label: "无法判断", tone: "neutral" };
+  }
   if (test === "ciallo" || (test === "candy" && r.method === "ciallo")) {
     return cialloLabel(r.verdict);
   }
@@ -198,8 +214,11 @@ export function parseState(data: any): Credential[] {
     ["candies", "fingerprints", "pelicans"].some(f => !Array.isArray(a[f]) ||
       a[f].some((r: any) => !r || typeof r !== "object" || Array.isArray(r)))))
     throw new Error("服务器返回的测试记录格式无效。");
-  if (data.credentials.some((a: any) => a.siwc !== undefined && (!Array.isArray(a.siwc) || a.siwc.some((r: any) => !r || typeof r !== "object" || Array.isArray(r)))))
-    throw new Error("服务器返回的 SIWC 记录格式无效。");
+  for (const field of ["siwc", "audios"]) {
+    if (data.credentials.some((a: any) => a[field] !== undefined && (!Array.isArray(a[field]) ||
+      a[field].some((r: any) => !r || typeof r !== "object" || Array.isArray(r)))))
+      throw new Error("服务器返回的" + (field === "siwc" ? " SIWC " : "音频") + "记录格式无效。");
+  }
   return data.credentials.map((a: any) => {
     const p = a.running ? {...a.running, phase: a.running.cancelling ? "cancelling" : a.running.queued ? "queued" : "running"} : undefined;
     return {...a,
@@ -208,6 +227,8 @@ export function parseState(data: any): Credential[] {
       running: p?.test === "candy" ? p : undefined,
       detection_running: p?.test === "fingerprint" ? p : undefined,
       pelican_running: p?.test === "pelican" ? p : undefined,
+      audios: a.audios || [],
+      audio_running: p?.test === "audio" ? p : undefined,
       siwc_running: p?.test === "siwc" ? p : undefined,
       siwc: a.siwc || [],
     };

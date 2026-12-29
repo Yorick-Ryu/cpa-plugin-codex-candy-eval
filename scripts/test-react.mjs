@@ -16,7 +16,7 @@ new Function("module", "exports", bundled.outputFiles[0].text)(
 );
 const { parseState, verdict, available, provider, compareCredentialPriority, modelChoices } = module.exports;
 const catalog = Object.freeze(["claude-a", "gpt-6.1-sol", "deepseek-flash", "vendor/GPT-6.3-astra", "gpt-6(high)", "gpt-router/other"]);
-for (const test of ["candy", "ciallo", "detection", "pelican", "siwc"]) {
+for (const test of ["candy", "ciallo", "detection", "audio", "pelican", "siwc"]) {
   const expected = ["gpt-6.1-sol", "vendor/GPT-6.3-astra"];
   if (test !== "detection") expected.push("gpt-6(high)");
   expected.push("claude-a", "deepseek-flash", "gpt-router/other");
@@ -182,6 +182,15 @@ assert.equal(verdict({method:"ciallo",status:"inconclusive",verdict:"inconclusiv
 // SIWC state is optional for older hosts; malformed new history is rejected.
 assert.equal(parseState({credentials:[{...auth,candies:[],fingerprints:[]} ]})[0].siwc.length, 0);
 assert.throws(() => parseState({credentials:[{...auth,candies:[],fingerprints:[],siwc:[null]}]}));
+const oldState = {...auth, candies: [], fingerprints: []};
+assert.deepEqual(parseState({credentials: [oldState]})[0].audios, []);
+assert.throws(() => parseState({credentials: [{...oldState, audios: [null]}]}));
+const audio = parseState({credentials: [{...oldState, audios: [{status: "heard"}], running: {test: "audio", total: 1}}]})[0];
+assert.equal(available(audio), false);
+assert.equal(module.exports.progress(audio, "audio").total, 1);
+assert.deepEqual(module.exports.recordsFor(audio, "audio"), [{status: "heard"}]);
+for (const [status, label] of Object.entries({heard: "听到音频", unsupported: "不支持音频", unheard: "没听到", failed: "测试失败", skipped: "已跳过"}))
+  assert.equal(verdict({status}, "audio").label, label);
 const siwc = {...auth, siwc_bound:true, use_siwc:true, siwc:[]};
 assert.equal(module.exports.runBlocker(siwc, "siwc"), "");
 for (const change of [{siwc_bound:false}, {use_siwc:false}, {source:"ai_providers"}, {provider:"claude"}, {siwc_running:{done:0}}])

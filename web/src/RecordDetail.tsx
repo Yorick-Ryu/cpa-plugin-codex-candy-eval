@@ -79,6 +79,7 @@ export function RecordDetail({
     <div className="record-detail">
       <RecordMeta record={r} />
       <ResultLabels state={state} />
+      {test === "audio" && r.answer && <p className="mono">{r.answer}</p>}
       {test === "siwc" && state.reply && (
         r.answer ? <Answer record={r} /> : <p className="secondary">模型未返回文本</p>
       )}

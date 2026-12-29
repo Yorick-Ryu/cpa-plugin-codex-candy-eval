@@ -32,6 +32,7 @@ import { createRoot } from "react-dom/client";
 import {
   Candy,
   Hand,
+  AudioLines,
   Fingerprint,
   Play,
   RefreshCw,
@@ -87,6 +88,7 @@ import { Answer, RecordDetail, RecordMeta, ResultLabels } from "./RecordDetail";
 import { PelicanPreview } from "./PelicanPreview";
 import "./style.css";
 const config = window.CANDY_CONFIG;
+const defaultModel = "gpt-6.3-astra";
 const pref = (name: string, fallback: any) => {
   try {
     const v = JSON.parse(
@@ -120,6 +122,7 @@ const emptySelection = () => ({
   candy: [] as React.Key[],
   ciallo: [] as React.Key[],
   detection: [] as React.Key[],
+  audio: [] as React.Key[],
   pelican: [] as React.Key[],
   siwc: [] as React.Key[],
 });
@@ -127,6 +130,7 @@ const icons = {
   candy: <Candy size={15} />,
   ciallo: <Hand size={15} aria-hidden="true" />,
   detection: <Fingerprint size={15} />,
+  audio: <AudioLines size={15} />,
   pelican: <Play size={15} />,
   siwc: <Fingerprint size={15} />,
 };
@@ -181,7 +185,7 @@ function EvaluationApp() {
       Object.keys(tests).map((t) => [
         t,
         {
-          model: "gpt-6.1-sol",
+          model: defaultModel,
           effort: "low",
           runs: 1,
           variant: "original",
@@ -206,7 +210,7 @@ function EvaluationApp() {
   const activeAuth = useRef(auth);
   activeAuth.current = auth;
   const defaultSettings = {
-    model: "gpt-6.1-sol",
+    model: defaultModel,
     runner: "builtin" as const,
     effort: "low",
     runs: 1,
@@ -312,7 +316,7 @@ function EvaluationApp() {
       if (!list.includes(next[name].model) && list.length) {
         next[name] = {
           ...next[name],
-          model: list.includes("gpt-6.1-sol") ? "gpt-6.1-sol" : list[0],
+          model: list.includes(defaultModel) ? defaultModel : list[0],
         };
         changed = true;
       }
@@ -324,7 +328,7 @@ function EvaluationApp() {
     const controller = new AbortController();
     setDetailData(null);
     setDetailError("");
-    if (detail.test === "candy" || detail.test === "ciallo" || detail.test === "siwc") {
+    if (detail.test === "candy" || detail.test === "ciallo" || detail.test === "siwc" || detail.test === "audio") {
       setDetailData(detail.record);
       return;
     }
@@ -754,7 +758,7 @@ function EvaluationApp() {
       width: 100,
       fixed: "right",
       render: (_: unknown, a: Credential) => {
-        const cancellable = (active === "detection" || isReplyTest) && progress(a, active);
+        const cancellable = (active === "detection" || active === "audio" || isReplyTest) && progress(a, active);
         return cancellable ? (
           <Button
             size="sm"
@@ -1051,6 +1055,12 @@ function EvaluationApp() {
                             )?.prompt || promptText("pelican-prompt")
                           : promptText(active + "-prompt")}
                     </PromptText>
+                  ) : active === "audio" ? (
+                    <div className="principle">
+                      <p>每个凭证只请求一次。模型回复仅含 L 和 S 时计为听到音频，允许长短顺序或数量有误。结果仅供初筛。</p>
+                      <p>上游明确拒绝音频输入时显示“不支持音频”。请求成功但回复不符合格式时显示“没听到”。</p>
+                      <PromptText>{config.audio_prompt}</PromptText>
+                    </div>
                   ) : active === "siwc" ? (
                     <div className="principle">
                       <p>请先绑定 SIWC 并开启「使用 SIWC」。请求正常完成即显示“SIWC 可用”。只有明确的错误码才会标记为订阅共享受限。</p>
