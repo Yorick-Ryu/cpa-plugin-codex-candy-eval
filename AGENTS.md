@@ -70,8 +70,10 @@ commits, or reports.
 
 ## Deployment and End-to-End Verification
 
-After plugin code, UI, build, or installation changes, complete these steps
-without routine reconfirmation. Documentation and local setup changes are exempt.
+After plugin code, UI, build, or installation changes, complete the steps below
+within the authorized scope. In the Servers workspace, first apply the target,
+backup and restart rules in `Servers/AGENTS.md` to both deployment and rollback.
+Documentation and local setup changes are exempt.
 
 1. Run `scripts/deploy.sh`. It builds the Linux/amd64 library, uploads it to
    `CPA_REMOTE_PLUGIN_DIR` with a checksum check, moves existing
