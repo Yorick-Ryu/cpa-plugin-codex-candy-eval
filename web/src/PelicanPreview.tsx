@@ -27,7 +27,7 @@ export function PelicanPreview({
     void api(
       BASE +
         "/pelican/record?" +
-        new URLSearchParams({ auth_id: authId, id: recordId }),
+        new URLSearchParams({ credential_id: authId, id: recordId }),
       { signal: controller.signal },
     )
       .then((r) => {
