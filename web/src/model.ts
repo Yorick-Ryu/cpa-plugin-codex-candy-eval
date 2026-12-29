@@ -4,6 +4,7 @@ export type RecordData = {
   code?: string;
   http_status?: number;
   method?: string;
+  runner?: "builtin" | "codex_cli";
   verdict?: string;
   verdict_rule?: string;
   id?: string;
@@ -200,7 +201,7 @@ export function parseState(data: any): Credential[] {
   if (data.credentials.some((a: any) => a.siwc !== undefined && (!Array.isArray(a.siwc) || a.siwc.some((r: any) => !r || typeof r !== "object" || Array.isArray(r)))))
     throw new Error("服务器返回的 SIWC 记录格式无效。");
   return data.credentials.map((a: any) => {
-    const p = a.running ? {...a.running, phase: a.running.cancelling ? "cancelling" : "running"} : undefined;
+    const p = a.running ? {...a.running, phase: a.running.cancelling ? "cancelling" : a.running.queued ? "queued" : "running"} : undefined;
     return {...a,
       results: a.candies.map((r: any) => ({...r, ok: r.status === "correct", skipped: r.status === "skipped"})),
       detections: a.fingerprints,

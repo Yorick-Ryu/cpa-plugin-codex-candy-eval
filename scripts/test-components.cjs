@@ -303,6 +303,12 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     fireEvent.click(role("tab", "Ciallo"));
     await wait(() => assert(role("tabpanel", "Ciallo")));
     assert(!queryByRole(body, "combobox", { name: "测试方法" }));
+    assert(role("combobox", "请求方式").textContent.includes("内置"));
+    fireEvent.click(role("combobox", "请求方式"));
+    await wait(() => assert(role("option", "官方 CLI")));
+    fireEvent.click(role("option", "官方 CLI"));
+    await wait(() => assert(role("combobox", "请求方式").textContent.includes("官方 CLI")));
+    assert(body.textContent.includes("最多同时检测 4 个账号，排队上限 180 秒，每轮限时 60 秒"));
     assert(!body.textContent.includes("Ciallo 规则（非模型身份鉴定）"));
     assert(!body.textContent.includes("历史按当前规则显示"));
     assert(!body.textContent.includes("仅供娱乐，不能确认模型身份或能力"));
@@ -310,7 +316,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     await wait(() =>
       assert(
         requests.some(
-          (r) => r.path.endsWith("/run") && r.body?.method === "ciallo",
+          (r) => r.path.endsWith("/run") && r.body?.method === "ciallo" && r.body.runner === "codex_cli",
         ),
       ),
     );
@@ -321,6 +327,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     fireEvent.click(role("tab", "糖果题"));
     await wait(() => assert(role("tabpanel", "糖果题")));
     assert(!body.textContent.includes("Ciallo 通过"));
+    assert(role("combobox", "请求方式").textContent.includes("内置"));
     await wait(() => assert(!role("button", "清空糖果题记录").disabled));
     fireEvent.click(role("button", "清空糖果题记录"));
     await wait(() => assert(role("dialog", "清空糖果题记录？")));

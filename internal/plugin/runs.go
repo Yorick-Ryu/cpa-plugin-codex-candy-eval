@@ -9,6 +9,8 @@ import (
 
 // progress is the test a credential is running; a credential runs one test at a time.
 type progress struct {
+	Queued     bool   `json:"queued,omitempty"`
+	Runner     string `json:"runner,omitempty"`
 	Test       string `json:"test"`
 	Method     string `json:"method,omitempty"`
 	Model      string `json:"model"`

@@ -142,6 +142,12 @@ function EvaluationApp() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [storageError, setStorageError] = useState("");
+  const [cliAvailable, setCliAvailable] = useState(false);
+  const [cliLimits, setCliLimits] = useState<{
+    concurrency: number;
+    queue_seconds: number;
+    turn_seconds: number;
+  }>();
   const [pending, setPending] = useState(false);
   const [switching, setSwitching] = useState<Set<string>>(new Set());
   const [test, setTest] = usePreference<Test>("tab", "candy");
@@ -163,6 +169,7 @@ function EvaluationApp() {
       {
         model: string;
         effort: string;
+        runner?: "builtin" | "codex_cli";
         runs: number;
         variant: string;
         concurrency: number;
@@ -200,12 +207,16 @@ function EvaluationApp() {
   activeAuth.current = auth;
   const defaultSettings = {
     model: "gpt-6.1-sol",
+    runner: "builtin" as const,
     effort: "low",
     runs: 1,
     variant: "original",
     concurrency: config.detection.requests,
   };
   const currentSettings = settings[active] || defaultSettings;
+  const useCLI = isReplyTest && currentSettings.runner === "codex_cli";
+  const replyRunner = useCLI ? "codex_cli" : "builtin";
+  const runnerName = useCLI ? "官方 CLI" : "内置";
   const logout = useCallback((reason: string) => {
     request.current?.abort();
     clearTimeout(timer.current);
@@ -249,6 +260,8 @@ function EvaluationApp() {
         configure(auth, next);
         stateRef.current = next;
         setAuths(next);
+        setCliAvailable(data.cli_available === true);
+        setCliLimits(data.cli_limits);
         setStorageError(data.storage_error || "");
         setError(catalogError);
         setLoaded(true);
@@ -373,6 +386,7 @@ function EvaluationApp() {
         if (isReplyTest) {
           body.runs = snapshot.runs;
           body.method = active;
+          body.runner = snapshot.runner || "builtin";
         }
 
         if (active === "pelican") body.variant = snapshot.variant;
@@ -451,7 +465,16 @@ function EvaluationApp() {
     .sort(
       (a, b) => compareCredentialPriority(a, b) || planRank(a) - planRank(b),
     );
-  const canRun = (a: Credential) => !runBlocker(a, active);
+  const blocker = (a: Credential) => {
+    if (useCLI) {
+      if (!cliAvailable) return "CPA 运行环境中未找到 Codex CLI";
+      if (a.source !== "auth_files" || a.provider !== "codex") return "官方 CLI 仅支持 Codex 认证文件";
+      if (a.unavailable) return "凭证暂不可用";
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$/.test(currentSettings.model)) return "请选择不带推理后缀的模型";
+    }
+    return runBlocker(a, active);
+  };
+  const canRun = (a: Credential) => !blocker(a);
   const hasHistory = (a: Credential) => recordsFor(a, active).length > 0;
   const visible = filtered.filter(
     (a) =>
@@ -484,9 +507,11 @@ function EvaluationApp() {
             <StatusLabel tone="accent">
               {p.phase === "cancelling"
                 ? "正在停止"
-                : p.phase === "comparing"
-                  ? "正在分析"
-                  : "测试中"}
+                : p.phase === "queued"
+                  ? "排队中"
+                  : p.phase === "comparing"
+                    ? "正在分析"
+                    : "测试中"}
             </StatusLabel>
             {typeof p === "object" && (
               <ProgressMeter
@@ -515,6 +540,7 @@ function EvaluationApp() {
                 <span className="secondary mono result-model">
                   {r.model}
                   {r.effort ? " · " + r.effort : ""}
+                  {isReplyTest && (r.runner === "codex_cli" ? " · 官方 CLI" : " · 内置")}
                   {active === "detection"
                     ? " · " + percent(r.attribution?.probability)
                     : ""}
@@ -599,6 +625,7 @@ function EvaluationApp() {
                   (active !== "ciallo" ||
                     r.verdict === "pass" ||
                     r.verdict === "fail") &&
+                  (r.runner || "builtin") === replyRunner &&
                   r.model === currentSettings.model &&
                   (r.effort || "none") === currentSettings.effort &&
                   !r.error &&
@@ -628,12 +655,13 @@ function EvaluationApp() {
                   .map((r, i) => {
                     const s = verdict(r, active);
                     const dim =
+                      (r.runner || "builtin") !== replyRunner ||
                       r.model !== currentSettings.model ||
                       (r.effort || "none") !== currentSettings.effort;
                     return (
                       <Tooltip
                         key={i}
-                        title={`${fmtTime(r.time)} · ${r.model} · ${s.label}`}
+                        title={`${fmtTime(r.time)} · ${r.model} · ${r.runner === "codex_cli" ? "官方 CLI" : "内置"} · ${s.label}`}
                       >
                         <Button
                           variant="ghost"
@@ -726,7 +754,7 @@ function EvaluationApp() {
       width: 100,
       fixed: "right",
       render: (_: unknown, a: Credential) => {
-        const cancellable = active === "detection" && progress(a, active);
+        const cancellable = (active === "detection" || isReplyTest) && progress(a, active);
         return cancellable ? (
           <Button
             size="sm"
@@ -746,7 +774,7 @@ function EvaluationApp() {
         ) : (
           <Tooltip
             title={
-              runBlocker(a, active) || (!currentSettings.model
+              blocker(a) || (!currentSettings.model
                     ? "请选择模型"
                     : "")
             }
@@ -785,7 +813,7 @@ function EvaluationApp() {
                   <Stack wrap>
                     <StatusLabel tone={s.tone}>{s.label}</StatusLabel>
                     <span className="mono secondary">
-                      {fmtTime(r.time)} · {r.model} · {r.effort || "none"}
+                      {fmtTime(r.time)} · {r.model} · {r.effort || "none"} · {r.runner === "codex_cli" ? "官方 CLI" : "内置"}
                     </span>
                   </Stack>
                 ),
@@ -1067,6 +1095,19 @@ function EvaluationApp() {
                 notFoundContent="模型列表为空，请刷新"
               />
             </FormField>
+            {isReplyTest && (
+              <FormField label="请求方式">
+                <ChoiceSelect
+                  aria-label="请求方式"
+                  value={replyRunner}
+                  options={[
+                    { value: "builtin", label: "内置" },
+                    { value: "codex_cli", label: "官方 CLI" },
+                  ]}
+                  onChange={(v) => setSetting("runner", v)}
+                />
+              </FormField>
+            )}
             {(isReplyTest || active === "pelican") && (
               <FormField label="推理强度">
                 <ChoiceSelect
@@ -1137,6 +1178,15 @@ function EvaluationApp() {
               </Button>
             </FormField>
           </FormLayout>
+          {useCLI && (
+            <div className="secondary" role="status">
+              {!cliAvailable
+                ? "CPA 运行环境中未找到 Codex CLI。请安装后刷新，或选择内置方式。"
+                : cliLimits
+                  ? `仅测试可用的 Codex 认证文件。最多同时检测 ${cliLimits.concurrency} 个账号，排队上限 ${cliLimits.queue_seconds} 秒，每轮限时 ${cliLimits.turn_seconds} 秒。超时跳过，不计入评分。`
+                  : "仅测试可用的 Codex 认证文件。每轮使用独立的 codex exec 进程。"}
+            </div>
+          )}
         </Panel>
         <div className="test-notes">
           {isReplyTest ? (
@@ -1154,7 +1204,7 @@ function EvaluationApp() {
               </Stack>
               <span>
                 {active === "ciallo" ? "通过率" : "正确率"}按{" "}
-                {currentSettings.model} ({currentSettings.effort}) 统计
+                {currentSettings.model} ({currentSettings.effort}) · {runnerName} 统计
               </span>
             </>
           ) : (

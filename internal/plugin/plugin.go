@@ -14,7 +14,7 @@ import (
 
 const (
 	pluginID      = "omcpa-codex-candy-eval"
-	pluginVersion = "0.4.9-omc.2"
+	pluginVersion = "0.4.9-omc.3"
 	ABIVersion    = 1
 	// rpcSchemaVersion is the version of CPA's plugin RPC contract, not of the state file.
 	rpcSchemaVersion = 6
@@ -198,6 +198,7 @@ func stateResponse() managementResponse {
 	if err != nil {
 		return jsonError(http.StatusBadGateway, err.Error())
 	}
+	cliAvailable := codexExecutable() != ""
 	// Host calls must stay outside the records lock.
 	for i := range auths {
 		if auths[i].Source == credentialSourceFile && auths[i].Provider == "codex" {
@@ -220,7 +221,9 @@ func stateResponse() managementResponse {
 			views[i].Candies[j] = withCialloVerdict(r)
 		}
 	}
-	return jsonResponse(http.StatusOK, map[string]any{"credentials": views, "storage_error": storageError})
+	return jsonResponse(http.StatusOK, map[string]any{"credentials": views, "storage_error": storageError, "cli_available": cliAvailable,
+		"cli_limits": map[string]any{"concurrency": cap(cliPool.slots), "queue_seconds": int(cliPool.queueTimeout.Seconds()), "turn_seconds": int(cliPool.turnTimeout.Seconds())},
+	})
 }
 
 func summaries[T interface{ summary() T }](list []T) []T {

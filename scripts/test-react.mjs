@@ -210,3 +210,10 @@ globalThis.fetch = async () => ({ok:false,status:401,text:async()=>"{}"});
 await assert.rejects(api("/fixture"), /面板登录已过期/);
 globalThis.fetch = originalFetch;
 console.log("SIWC contracts and OMC session authentication passed.");
+
+for (const cancelling of [false, true]) {
+  const [row] = parseState({credentials: [{...auth, candies: [], fingerprints: [],
+    running: {test: "candy", method: "ciallo", runner: "codex_cli", queued: true, cancelling}}]});
+  assert.equal(module.exports.progress(row, "ciallo").phase, cancelling ? "cancelling" : "queued");
+}
+assert.equal(verdict({method: "ciallo", status: "skipped", error: "官方 CLI 排队超时"}, "ciallo").tone, "neutral");
