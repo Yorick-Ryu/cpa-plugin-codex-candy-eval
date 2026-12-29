@@ -199,6 +199,17 @@ func TestCLIBatchExecutable(t *testing.T) {
 	t.Logf("batch size=%d concurrency=%d elapsed=%s", count, cap(cliPool.slots), time.Since(start))
 }
 
+func TestCLILaunchFailureIsNotGraded(t *testing.T) {
+	setupTest(t)
+	auth := credential{ID: "local", Provider: "codex", Source: credentialSourceFile}
+	for _, method := range []string{"ciallo", "candy"} {
+		r := evaluateReply(t.Context(), auth, "gpt-5.5", "low", method, t.TempDir()+"/missing", nil)
+		if r.Runner != cliRunner || r.Status != "skipped" || r.Verdict != "" || r.Attempts != 0 || r.Error != errCLIIncomplete.Error() {
+			t.Fatalf("unexpected CLI launch failure: %+v", r)
+		}
+	}
+}
+
 func TestCLIExpiredTurnIsNotGraded(t *testing.T) {
 	setupTest(t)
 	old := cliPool

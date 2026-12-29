@@ -225,4 +225,4 @@ for (const cancelling of [false, true]) {
     running: {test: "candy", method: "ciallo", runner: "codex_cli", queued: true, cancelling}}]});
   assert.equal(module.exports.progress(row, "ciallo").phase, cancelling ? "cancelling" : "queued");
 }
-assert.equal(verdict({method: "ciallo", status: "skipped", error: "官方 CLI 排队超时"}, "ciallo").tone, "neutral");
+assert.equal(verdict({method: "ciallo", status: "skipped", error: "CLI 排队超时"}, "ciallo").tone, "neutral");

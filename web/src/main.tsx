@@ -88,6 +88,7 @@ import { Answer, RecordDetail, RecordMeta, ResultLabels } from "./RecordDetail";
 import { PelicanPreview } from "./PelicanPreview";
 import "./style.css";
 const config = window.CANDY_CONFIG;
+const runnerLabel = (runner?: string) => runner === "codex_cli" ? "CLI" : "API";
 const defaultModel = "gpt-6.3-astra";
 const pref = (name: string, fallback: any) => {
   try {
@@ -211,16 +212,16 @@ function EvaluationApp() {
   activeAuth.current = auth;
   const defaultSettings = {
     model: defaultModel,
-    runner: "builtin" as const,
+    runner: "codex_cli" as const,
     effort: "low",
     runs: 1,
     variant: "original",
     concurrency: config.detection.requests,
   };
   const currentSettings = settings[active] || defaultSettings;
-  const useCLI = isReplyTest && currentSettings.runner === "codex_cli";
+  const useCLI = isReplyTest && currentSettings.runner !== "builtin";
   const replyRunner = useCLI ? "codex_cli" : "builtin";
-  const runnerName = useCLI ? "官方 CLI" : "内置";
+  const runnerName = runnerLabel(replyRunner);
   const logout = useCallback((reason: string) => {
     request.current?.abort();
     clearTimeout(timer.current);
@@ -390,7 +391,7 @@ function EvaluationApp() {
         if (isReplyTest) {
           body.runs = snapshot.runs;
           body.method = active;
-          body.runner = snapshot.runner || "builtin";
+          body.runner = replyRunner;
         }
 
         if (active === "pelican") body.variant = snapshot.variant;
@@ -472,7 +473,7 @@ function EvaluationApp() {
   const blocker = (a: Credential) => {
     if (useCLI) {
       if (!cliAvailable) return "CPA 运行环境中未找到 Codex CLI";
-      if (a.source !== "auth_files" || a.provider !== "codex") return "官方 CLI 仅支持 Codex 认证文件";
+      if (a.source !== "auth_files" || a.provider !== "codex") return "CLI 仅支持 Codex 认证文件";
       if (a.unavailable) return "凭证暂不可用";
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$/.test(currentSettings.model)) return "请选择不带推理后缀的模型";
     }
@@ -544,7 +545,7 @@ function EvaluationApp() {
                 <span className="secondary mono result-model">
                   {r.model}
                   {r.effort ? " · " + r.effort : ""}
-                  {isReplyTest && (r.runner === "codex_cli" ? " · 官方 CLI" : " · 内置")}
+                  {isReplyTest && " · " + runnerLabel(r.runner)}
                   {active === "detection"
                     ? " · " + percent(r.attribution?.probability)
                     : ""}
@@ -665,7 +666,7 @@ function EvaluationApp() {
                     return (
                       <Tooltip
                         key={i}
-                        title={`${fmtTime(r.time)} · ${r.model} · ${r.runner === "codex_cli" ? "官方 CLI" : "内置"} · ${s.label}`}
+                        title={`${fmtTime(r.time)} · ${r.model} · ${runnerLabel(r.runner)} · ${s.label}`}
                       >
                         <Button
                           variant="ghost"
@@ -817,7 +818,7 @@ function EvaluationApp() {
                   <Stack wrap>
                     <StatusLabel tone={s.tone}>{s.label}</StatusLabel>
                     <span className="mono secondary">
-                      {fmtTime(r.time)} · {r.model} · {r.effort || "none"} · {r.runner === "codex_cli" ? "官方 CLI" : "内置"}
+                      {fmtTime(r.time)} · {r.model} · {r.effort || "none"} · {runnerLabel(r.runner)}
                     </span>
                   </Stack>
                 ),
@@ -1111,8 +1112,8 @@ function EvaluationApp() {
                   aria-label="请求方式"
                   value={replyRunner}
                   options={[
-                    { value: "builtin", label: "内置" },
-                    { value: "codex_cli", label: "官方 CLI" },
+                    { value: "codex_cli", label: runnerLabel("codex_cli") },
+                    { value: "builtin", label: runnerLabel("builtin") },
                   ]}
                   onChange={(v) => setSetting("runner", v)}
                 />
@@ -1191,7 +1192,7 @@ function EvaluationApp() {
           {useCLI && (
             <div className="secondary" role="status">
               {!cliAvailable
-                ? "CPA 运行环境中未找到 Codex CLI。请安装后刷新，或选择内置方式。"
+                ? "CPA 运行环境中未找到 Codex CLI。请安装后刷新，或选择 API。"
                 : cliLimits
                   ? `仅测试可用的 Codex 认证文件。最多同时检测 ${cliLimits.concurrency} 个账号，排队上限 ${cliLimits.queue_seconds} 秒，每轮限时 ${cliLimits.turn_seconds} 秒。超时跳过，不计入评分。`
                   : "仅测试可用的 Codex 认证文件。每轮使用独立的 codex exec 进程。"}

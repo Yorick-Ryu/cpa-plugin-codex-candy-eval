@@ -71,7 +71,7 @@ func candyRunResponse(body []byte) managementResponse {
 	var binary string
 	if req.Runner == cliRunner {
 		if !validCLIOptions(req.Model, req.Effort) {
-			return jsonError(http.StatusBadRequest, "官方 CLI 不支持该模型名称或推理强度")
+			return jsonError(http.StatusBadRequest, "CLI 不支持该模型名称或推理强度")
 		}
 		binary = codexExecutable()
 		if binary == "" {
@@ -140,7 +140,9 @@ func evaluateReply(ctx context.Context, auth credential, model, effort, method, 
 	}
 	r.DurationMS, r.Attempts, r.usage = time.Since(started).Milliseconds(), attempts, out.usage
 	switch {
-	case errors.Is(err, errCLIQueueTimeout), errors.Is(err, errCLITurnTimeout), errors.Is(err, errCLICleanup):
+	case errors.Is(err, errCLIQueueTimeout), errors.Is(err, errCLITurnTimeout), errors.Is(err, errCLICleanup),
+		errors.Is(err, errCLIIncomplete), binary != "" && err != nil && attempts == 0:
+		// A local failure before any model request is not evidence about the account.
 		r.Status, r.Error = "skipped", err.Error()
 	case isModelCooldown(err):
 		r.Status, r.Error = "skipped", modelCooldownMessage

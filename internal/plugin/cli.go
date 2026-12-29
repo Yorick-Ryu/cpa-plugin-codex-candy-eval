@@ -32,9 +32,10 @@ const (
 )
 
 var (
+	errCLIIncomplete   = errors.New("已跳过：CLI 未完成单轮检测，请检查版本、模型与运行环境")
 	errCLICleanup      = errors.New("已跳过：CLI 临时目录清理失败")
-	errCLIQueueTimeout = errors.New("已跳过：官方 CLI 排队超时")
-	errCLITurnTimeout  = errors.New("已跳过：官方 CLI 单轮检测超时")
+	errCLIQueueTimeout = errors.New("已跳过：CLI 排队超时")
+	errCLITurnTimeout  = errors.New("已跳过：CLI 单轮检测超时")
 	cliPool            = newCLIPool(os.Getenv("CPA_CANDY_CLI_CONCURRENCY"))
 )
 
@@ -260,7 +261,7 @@ func writeCLIAnswer(w http.ResponseWriter, text string) {
 
 func askCLI(parent context.Context, binary string, auth credential, model, effort, prompt string, p *progress) (modelResponse, int, error) {
 	if !validCLIOptions(model, effort) || auth.Source != credentialSourceFile || auth.Provider != "codex" || auth.Disabled || auth.ID == "" {
-		return modelResponse{}, 0, errors.New("官方 CLI 仅支持已启用的 Codex 认证文件及独立模型名")
+		return modelResponse{}, 0, errors.New("CLI 仅支持已启用的 Codex 认证文件及独立模型名")
 	}
 	return cliPool.run(parent, p, func(ctx context.Context) (modelResponse, int, error) {
 		return runCLI(ctx, binary, auth, model, effort, prompt)
@@ -342,7 +343,7 @@ func runCLI(parent context.Context, binary string, auth credential, model, effor
 	case result.err != nil:
 		return result.response, attempts, result.err
 	case err != nil || result.response.Answer == "":
-		return modelResponse{usage: result.response.usage}, attempts, errors.New("Codex CLI 未完成单轮检测，请检查版本、模型与运行环境")
+		return modelResponse{usage: result.response.usage}, attempts, errCLIIncomplete
 	default:
 		return result.response, attempts, nil
 	}
