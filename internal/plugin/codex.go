@@ -159,7 +159,7 @@ func codexTurn(authID, model, effort, instructions string, user ...codexPart) (c
 		TurnID: turnID, WindowID: windowID, ContextWindowID: uuidV7().String(), RequestKind: "turn",
 		HistoryInitialization: "new", RootTurnID: turnID, ThreadSource: "user", TurnTrigger: "user",
 		Sandbox: "seccomp", SandboxMode: "workspace-write", AutoReviewEnabled: true, NodeReplAutoReviewRequired: true,
-		TurnStartedAtUnixMS: now.UnixMilli(), AnalyticsEnabled: true, Model: model, ReasoningEffort: effort,
+		TurnStartedAtUnixMS: now.UnixMilli(), AnalyticsEnabled: false, Model: model, ReasoningEffort: effort,
 		WorkspaceKind: "projectless",
 	})
 	created := float64(now.UnixMicro()) / 1e6

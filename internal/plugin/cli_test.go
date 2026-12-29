@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -16,6 +18,14 @@ import (
 
 	"cpa-codex-candy-eval/internal/fingerprint"
 )
+
+func checkCLIAnalytics(t *testing.T, headers http.Header, body map[string]any) {
+	t.Helper()
+	client, _ := body["client_metadata"].(map[string]any)
+	turn, _ := client["x-codex-turn-metadata"].(string)
+	checkAnalyticsDisabled(t, turn)
+	checkAnalyticsDisabled(t, headers.Get("X-Codex-Turn-Metadata"))
+}
 
 func TestCLIBridgeSingleUse(t *testing.T) {
 	setupTest(t)
@@ -94,6 +104,39 @@ func TestCLIFailClosed(t *testing.T) {
 	}
 }
 
+// Analytics opt-out alone does not stop Statsig initialization or marketplace
+// sync. Check the effective switches with the installed CLI's config parser.
+func TestCLIBackgroundFeatures(t *testing.T) {
+	if os.Getenv("CPA_CANDY_TEST_CLI") != "1" {
+		t.Skip("requires installed CLI")
+	}
+	dir := t.TempDir()
+	config := fmt.Sprintf(cliConfig, "gpt-5.5", "127.0.0.1:1", 60000)
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, codexExecutable(), "features", "list")
+	cmd.Dir = dir
+	cmd.Env = []string{"HOME=" + dir, "CODEX_HOME=" + dir, "TMPDIR=" + dir, "PATH=" + os.Getenv("PATH"), "CPA_EVAL_LOCAL_KEY=fixture"}
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := make(map[string]string)
+	for line := range strings.SplitSeq(string(output), "\n") {
+		if fields := strings.Fields(line); len(fields) >= 2 {
+			flags[fields[0]] = fields[len(fields)-1]
+		}
+	}
+	for _, key := range []string{"statsig_gates", "plugins", "remote_plugin"} {
+		if flags[key] != "false" {
+			t.Errorf("expected %s disabled, got %q", key, flags[key])
+		}
+	}
+}
+
 // Explicit opt-in. Only the installed CLI runs. Every host call, including
 // the model stream, is a local fixture with no real accounts or upstream.
 func TestCLIExecutable(t *testing.T) {
@@ -121,6 +164,7 @@ func TestCLIExecutable(t *testing.T) {
 		id := req["auth_id"].(string)
 		body, prompt := sentTurn(payload)
 		headers := req["headers"].(http.Header)
+		checkCLIAnalytics(t, headers, body)
 		if !strings.HasPrefix(headers.Get("User-Agent"), "codex_exec/") || headers.Get("Authorization") != "" || req["forced_provider"] != "codex" || body["model"] != "gpt-5.5" {
 			t.Error("invalid CLI envelope")
 		}

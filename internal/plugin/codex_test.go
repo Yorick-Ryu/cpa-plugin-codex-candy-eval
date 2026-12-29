@@ -1,13 +1,25 @@
 package plugin
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 )
 
+func checkAnalyticsDisabled(t *testing.T, metadata string) {
+	t.Helper()
+	var turn struct {
+		Enabled *bool `json:"analytics_enabled"`
+	}
+	if err := json.Unmarshal([]byte(metadata), &turn); err != nil || turn.Enabled == nil || *turn.Enabled {
+		t.Error("turn metadata must explicitly disable analytics")
+	}
+}
+
 func TestCodexTurn(t *testing.T) {
 	request, headers := codexTurn("auth", "gpt-5.5", "low", "", textPart("user.text", userProvenance, "q"))
 	thread, metadata := request.PromptCacheKey, request.ClientMetadata
+	checkAnalyticsDisabled(t, metadata.TurnMetadata)
 	if headers.Get("Session-Id") != thread || headers.Get("Thread-Id") != thread || metadata.ThreadID != thread ||
 		headers.Get("X-Codex-Turn-Metadata") != metadata.TurnMetadata || request.Input[len(request.Input)-1].Content[0].Text != "q" {
 		t.Fatalf("inconsistent turn: headers = %v, metadata = %+v", headers, metadata)

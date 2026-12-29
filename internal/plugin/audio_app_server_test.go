@@ -106,6 +106,7 @@ func TestCLIAppServerAudio(t *testing.T) {
 						t.Error("unexpected client or credential")
 					}
 					body, prompt := sentTurn(payload)
+					checkCLIAnalytics(t, headers, body)
 					input := body["input"].([]any)
 					content := input[len(input)-1].(map[string]any)["content"].([]any)
 					if prompt != audioPrompt || len(content) != 2 || content[1].(map[string]any)["audio_url"] != audioContent("codex").AudioURL {

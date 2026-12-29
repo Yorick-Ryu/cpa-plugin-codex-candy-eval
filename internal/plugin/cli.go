@@ -157,9 +157,30 @@ func codexExecutable() string {
 	return path
 }
 
+// exec and app-server share this per-turn config. The model URL only routes
+// inference. Statsig initialization and plugin sync have separate switches.
 const cliConfig = `model_provider = "cpa_eval"
 model = %q
 web_search = "disabled"
+check_for_update_on_startup = false
+analytics.enabled = false
+feedback.enabled = false
+history.persistence = "none"
+
+[features]
+statsig_gates = false
+plugins = false
+remote_plugin = false
+
+[otel]
+exporter = "none"
+trace_exporter = "none"
+metrics_exporter = "none"
+log_user_prompt = false
+log_agent_responses = false
+log_sse_deltas = false
+log_guardian_assessments = false
+
 [model_providers.cpa_eval]
 name = "CPA evaluation"
 wire_api = "responses"
