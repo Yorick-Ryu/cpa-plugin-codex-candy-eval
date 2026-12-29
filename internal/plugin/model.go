@@ -57,6 +57,19 @@ type retryableError struct{ error }
 
 func (e retryableError) Unwrap() error { return e.error }
 
+// CLI submits exactly once. Apply the same validation as the built-in
+// runner, without repeating an invalid answer or switching runners.
+func (req runRequest) askText(ctx context.Context, auth credential, p *progress, effort string, turn cliTurn, accept func(string) error) (modelResponse, int, error) {
+	if req.binary == "" {
+		return askCodex(ctx, auth, req.Model, effort, turn.instructions, turn.prompt, turn.limit, accept)
+	}
+	out, attempts, err := askCLI(ctx, req.binary, auth, req.Model, effort, turn, p)
+	if err == nil {
+		err = accept(out.Answer)
+	}
+	return out, attempts, err
+}
+
 // askCodex retries transient failures and answers rejected by accept, summing usage across attempts.
 // CPA handles retries before streaming starts; the plugin also retries interrupted or unusable streams.
 func askCodex(ctx context.Context, auth credential, model, effort, instructions, prompt string, limit time.Duration, accept func(answer string) error) (out modelResponse, attempts int, err error) {

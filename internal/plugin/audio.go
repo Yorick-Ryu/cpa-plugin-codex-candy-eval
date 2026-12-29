@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"strings"
@@ -58,7 +59,7 @@ func audioContent(provider string) codexContent {
 	return codexContent{Type: "input_audio", InputAudio: &inputAudio{audioClip, "wav"}}
 }
 
-// audioRecord is one request with audio: its status is heard, unheard, unsupported, failed or skipped.
+// A client_omitted record means no model request was made.
 type audioRecord struct {
 	record
 	Answer string `json:"answer,omitempty"`
@@ -73,10 +74,13 @@ func audioRunResponse(body []byte) managementResponse {
 	if !validModelName(req.Model, true) {
 		return jsonError(http.StatusBadRequest, "请选择模型")
 	}
-	return startRuns("audio", req, 1, func(id string) {
-		records.Audios.add(id, audioRecord{record: skippedRecord(req.Model)})
-	}, func(ctx context.Context, auth credential, _ *progress) {
-		r := evaluateAudio(ctx, auth, req.Model)
+	if req.Runner == "" {
+		req.Runner = cliRunner
+	}
+	return startRuns("audio", &req, "", 1, func(id string) {
+		records.Audios.add(id, audioRecord{record: req.skippedRecord()})
+	}, func(ctx context.Context, auth credential, p *progress) {
+		r := evaluateAudio(ctx, auth, req, p)
 		mu.Lock()
 		defer mu.Unlock()
 		// Stopping ctx drops the run.
@@ -89,16 +93,31 @@ func audioRunResponse(body []byte) managementResponse {
 
 // evaluateAudio sends one Codex turn with audio attached. It never retries, as another attempt could be
 // served by another model.
-func evaluateAudio(ctx context.Context, auth credential, model string) audioRecord {
+func evaluateAudio(ctx context.Context, auth credential, req runRequest, p *progress) audioRecord {
 	started := time.Now()
+	model := req.Model
 	r := audioRecord{record: newRecord(model, started)}
-	body, headers := codexTurn(auth.ID, model, "", "", textPart("user.text", userProvenance, audioPrompt),
-		codexPart{"user.audio", userProvenance, audioContent(auth.Provider)})
-	ctx, cancel := withAnswerLimit(ctx, challengeTimeout)
-	defer cancel()
-	out, err := executeModel(ctx, auth, model, body, headers)
+	r.Runner = req.Runner
+	var out modelResponse
+	var attempts int
+	var err error
+	if req.binary != "" {
+		out, attempts, err = askCLI(ctx, req.binary, auth, model, "", cliTurn{prompt: audioPrompt, nativeAudio: true, limit: challengeTimeout}, p)
+	} else {
+		body, headers := codexTurn(auth.ID, model, "", "", textPart("user.text", userProvenance, audioPrompt),
+			codexPart{"user.audio", userProvenance, audioContent(auth.Provider)})
+		ctx, cancel := withAnswerLimit(ctx, challengeTimeout)
+		defer cancel()
+		out, err = executeModel(ctx, auth, model, body, headers)
+	}
 	r.DurationMS, r.usage, r.Answer = time.Since(started).Milliseconds(), out.usage, truncate(out.Answer, 500)
 	switch {
+	case errors.Is(err, errClientOmittedAudio):
+		r.Status = "client_omitted"
+	case cliSkipped(req.binary, attempts, err):
+		r.Status, r.Error = "skipped", err.Error()
+	case req.binary != "" && isModelCooldown(err):
+		r.Status, r.Error = "skipped", modelCooldownMessage
 	case err != nil && strings.Contains(err.Error(), audioUnsupported):
 		r.Status = "unsupported"
 	case err != nil:

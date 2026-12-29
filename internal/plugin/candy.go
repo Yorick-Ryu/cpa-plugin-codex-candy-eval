@@ -3,11 +3,9 @@ package plugin
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
@@ -28,7 +26,6 @@ const candyPrompt = `不使用任何外部工具回答以下问题：
 // reply without a unique greeting word is inconclusive.
 type candyRecord struct {
 	record
-	Runner      string `json:"runner,omitempty"`
 	Method      string `json:"method,omitempty"`
 	Verdict     string `json:"verdict,omitempty"`
 	VerdictRule string `json:"verdict_rule,omitempty"`
@@ -39,7 +36,6 @@ type candyRecord struct {
 
 type candyRunRequest struct {
 	runRequest
-	Runner string `json:"runner,omitempty"`
 	Method string `json:"method,omitempty"`
 	Effort string `json:"effort"`
 	Runs   int    `json:"runs"`
@@ -62,42 +58,17 @@ func candyRunResponse(body []byte) managementResponse {
 	if req.Runner == "" {
 		req.Runner = strings.TrimSpace(os.Getenv("CPA_CANDY_RUNNER"))
 	}
-	if req.Runner == "builtin" {
-		req.Runner = ""
-	}
-	if req.Runner != "" && req.Runner != cliRunner {
-		return jsonError(http.StatusBadRequest, "未知检测方式")
-	}
-	var binary string
-	if req.Runner == cliRunner {
-		if !validCLIOptions(req.Model, req.Effort) {
-			return jsonError(http.StatusBadRequest, "CLI 不支持该模型名称或推理强度")
-		}
-		binary = codexExecutable()
-		if binary == "" {
-			return jsonError(http.StatusServiceUnavailable, "CPA 运行环境中未找到可执行的 Codex CLI")
-		}
-	}
-	auths, err := selectedCredentials(req.CredentialIDs, req.All)
-	if err != nil {
-		return jsonError(http.StatusBadGateway, err.Error())
-	}
-	if req.Runner == cliRunner {
-		auths = slices.DeleteFunc(auths, func(a credential) bool {
-			return a.Source != credentialSourceFile || a.Provider != "codex" || a.Unavailable
-		})
-	}
-	return startCredentialRuns("candy", req.runRequest, auths, req.Runs,
+	return startRuns("candy", &req.runRequest, req.Effort, req.Runs,
 		func(id string) {
-			records.Candies.add(id, candyRecord{record: skippedRecord(req.Model), Effort: req.Effort, Method: req.Method, Runner: req.Runner})
+			records.Candies.add(id, candyRecord{record: req.skippedRecord(), Effort: req.Effort, Method: req.Method})
 		},
 		func(ctx context.Context, auth credential, p *progress) {
 			mu.Lock()
-			p.Method, p.Runner = req.Method, req.Runner
+			p.Method = req.Method
 			mu.Unlock()
 			// Each credential answers serially. Stopping ctx drops the answer it interrupts.
 			for range req.Runs {
-				r := evaluateReply(ctx, auth, req.Model, req.Effort, req.Method, binary, p)
+				r := evaluateReply(ctx, auth, req.Model, req.Effort, req.Method, req.binary, p)
 				if ctx.Err() != nil {
 					return
 				}
@@ -134,14 +105,13 @@ func evaluateReply(ctx context.Context, auth credential, model, effort, method, 
 	var err error
 	if binary != "" {
 		r.Runner = cliRunner
-		out, attempts, err = askCLI(ctx, binary, auth, model, effort, prompt, p)
+		out, attempts, err = askCLI(ctx, binary, auth, model, effort, cliTurn{prompt: prompt}, p)
 	} else {
 		out, attempts, err = askCodex(ctx, auth, model, effort, "", prompt, answerTimeout, nil)
 	}
 	r.DurationMS, r.Attempts, r.usage = time.Since(started).Milliseconds(), attempts, out.usage
 	switch {
-	case errors.Is(err, errCLIQueueTimeout), errors.Is(err, errCLITurnTimeout), errors.Is(err, errCLICleanup),
-		errors.Is(err, errCLIIncomplete), binary != "" && err != nil && attempts == 0:
+	case cliSkipped(binary, attempts, err):
 		// A local failure before any model request is not evidence about the account.
 		r.Status, r.Error = "skipped", err.Error()
 	case isModelCooldown(err):

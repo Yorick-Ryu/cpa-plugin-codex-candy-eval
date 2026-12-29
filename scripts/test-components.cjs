@@ -187,6 +187,9 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert(openAnswer.isConnected, "theme changes preserve expanded history");
     fireEvent.click(role("tab", "指纹检测"));
     await wait(() => assert(role("spinbutton", "每凭证并发")));
+    assert(role("combobox", "请求方式").textContent.includes("CLI"));
+    assert(body.textContent.includes("每轮限时 180 秒"));
+    assert(!body.textContent.includes("失败会重试"));
     // Row expansion is intentionally retained while switching test types.
     if (queryByRole(body, "button", { name: "展开行", exact: true }))
       fireEvent.click(role("button", "展开行"));
@@ -214,6 +217,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
       r.path.endsWith("/fingerprint/run"),
     );
     assert.equal(detectionRun.body.concurrency, 3);
+    assert.equal(detectionRun.body.runner, "codex_cli");
     assert(!("mode" in detectionRun.body));
     fireEvent.click(role("button", "停止"));
     await wait(() => assert(stat("可测试", 1)));
@@ -264,6 +268,8 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     );
     fireEvent.click(role("tab", "画鹈鹕"));
     await wait(() => assert(role("button", "放大查看鹈鹕动画")));
+    assert(role("combobox", "请求方式").textContent.includes("CLI"));
+    assert(body.textContent.includes("每轮限时 600 秒"));
     fireEvent.click(role("button", "放大查看鹈鹕动画"));
     await wait(() => assert(role("dialog", "画鹈鹕详情")));
     await wait(() =>
@@ -301,7 +307,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
       assert(
         requests.some(
           (r) =>
-            r.path.endsWith("/pelican/run") && r.body?.variant === "all-in-one",
+            r.path.endsWith("/pelican/run") && r.body?.variant === "all-in-one" && r.body.runner === "codex_cli",
         ),
       ),
     );
@@ -310,7 +316,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     await wait(() => assert(role("tabpanel", "Ciallo")));
     assert(!queryByRole(body, "combobox", { name: "测试方法" }));
     assert(role("combobox", "请求方式").textContent.includes("CLI"));
-    assert(body.textContent.includes("最多同时检测 4 个账号，排队上限 180 秒，每轮限时 60 秒"));
+    assert(body.textContent.includes("各检测共用 4 个 CLI 进程名额，排队上限 180 秒，每轮限时 60 秒"));
     assert(!body.textContent.includes("Ciallo 规则（非模型身份鉴定）"));
     assert(!body.textContent.includes("历史按当前规则显示"));
     assert(!body.textContent.includes("仅供娱乐，不能确认模型身份或能力"));
@@ -354,6 +360,13 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert.equal(requests.filter((r) => r.method === "DELETE").length, 0);
     fireEvent.click(role("tab", "音频检测"));
     await wait(() => assert(role("tabpanel", "音频检测")));
+    assert(role("combobox", "请求方式").textContent.includes("CLI"));
+    assert(role("button", "测试全部 (0)").disabled, "do not route native audio via SIWC");
+    fireEvent.click(role("combobox", "请求方式"));
+    const apiOption = await wait(() => role("option", "API"));
+    assert.deepEqual(getAllByRole(body, "option").map(o => o.textContent.trim()), ["CLI", "API"]);
+    fireEvent.click(apiOption);
+    await wait(() => assert(!role("button", "测试全部 (1)").disabled));
     fireEvent.click(role("button", "测试全部 (1)"));
     const audioRun = await wait(() => {
       const req = requests.find(r => r.path.endsWith("/audio/run"));
@@ -361,7 +374,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
       return req;
     });
     assert.equal(audioRun.body.model, "gpt-6.3-astra");
-    assert.equal(audioRun.body.runner, undefined);
+    assert.equal(audioRun.body.runner, "builtin");
     assert.equal(audioRun.body.effort, undefined);
     await wait(() => assert(role("button", "停止")));
     await wait(() => assert(within(body).getByText("听到音频", {selector: ".result-cell .status-label-text"})));
@@ -373,6 +386,20 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert(!requests.some(r => r.path.includes("/audio/record?")));
     fireEvent.click(within(audioDetail).getByRole("button", {name:"关闭", exact:true}));
     await wait(() => assert(!queryByRole(body, "dialog", {name:"音频检测详情"})));
+    assert(role("combobox", "请求方式").textContent.includes("API"));
+    fireEvent.click(role("combobox", "请求方式"));
+    fireEvent.click(await wait(() => role("option", "CLI")));
+    await wait(() => assert(body.textContent.includes("通过 codex app-server 提交音频")));
+    assert(role("button", "测试全部 (0)").disabled, "do not route native audio via SIWC");
+    fireEvent.input(search, { target: { value: "beta" } });
+    await wait(() => assert(!role("button", "测试全部 (1)").disabled));
+    fireEvent.click(role("button", "测试全部 (1)"));
+    await wait(() => assert(requests.some(r => r.path.endsWith("/audio/run") && r.body.runner === "codex_cli" && r.body.credential_ids[0] === "workspace-beta@example.test")));
+    await wait(() => assert(stat("测试中", 1)));
+    await wait(() => assert(stat("可测试", 1)));
+    assert(body.querySelector(".result-model").textContent.includes("CLI"));
+    fireEvent.input(search, { target: { value: "alpha" } });
+    await wait(() => assert(role("button", "测试全部 (0)").disabled));
     fireEvent.click(role("button", "清空音频检测记录"));
     const confirmAudio = await wait(() => role("dialog", "清空音频检测记录？"));
     fireEvent.click(within(confirmAudio).getByRole("button", {name:"清空记录"}));

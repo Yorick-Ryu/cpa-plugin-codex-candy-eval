@@ -42,7 +42,7 @@ func TestHostCooldownResultsAcrossTests(t *testing.T) {
 		return nil, &EnvelopeError{Code: "host_call_failed", Message: `{"error":{"code":"model_cooldown","reset_seconds":3600}}`, HTTPStatus: 429}
 	}
 	auth := credential{ID: "a", Provider: "codex"}
-	if r := evaluatePelican(context.Background(), auth, "m", "", pelicanVariants[0]); r.Status != "skipped" || r.Error != modelCooldownMessage {
+	if r := evaluatePelican(context.Background(), auth, pelicanRunRequest{runRequest: runRequest{Model: "m"}}, pelicanVariants[0], nil); r.Status != "skipped" || r.Error != modelCooldownMessage {
 		t.Fatalf("pelican: %+v", r)
 	}
 	response := fingerprintRunResponse([]byte(`{"all":true,"model":"m","concurrency":1}`))

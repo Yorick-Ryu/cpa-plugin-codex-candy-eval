@@ -69,6 +69,7 @@ import {
   unavailableReason,
 } from "legacy";
 import {
+  runnerLabel,
   runBlocker,
   compareCredentialPriority,
   modelChoices,
@@ -82,13 +83,13 @@ import {
   parseState,
   type Credential,
   type RecordData,
+  type Runner,
   type Test,
 } from "./model";
 import { Answer, RecordDetail, RecordMeta, ResultLabels } from "./RecordDetail";
 import { PelicanPreview } from "./PelicanPreview";
 import "./style.css";
 const config = window.CANDY_CONFIG;
-const runnerLabel = (runner?: string) => runner === "codex_cli" ? "CLI" : "API";
 const defaultModel = "gpt-6.3-astra";
 const pref = (name: string, fallback: any) => {
   try {
@@ -152,6 +153,8 @@ function EvaluationApp() {
     concurrency: number;
     queue_seconds: number;
     turn_seconds: number;
+    challenge_seconds: number;
+    pelican_seconds: number;
   }>();
   const [pending, setPending] = useState(false);
   const [switching, setSwitching] = useState<Set<string>>(new Set());
@@ -174,7 +177,7 @@ function EvaluationApp() {
       {
         model: string;
         effort: string;
-        runner?: "builtin" | "codex_cli";
+        runner?: Runner;
         runs: number;
         variant: string;
         concurrency: number;
@@ -212,16 +215,21 @@ function EvaluationApp() {
   activeAuth.current = auth;
   const defaultSettings = {
     model: defaultModel,
-    runner: "codex_cli" as const,
+    runner: undefined,
     effort: "low",
     runs: 1,
     variant: "original",
     concurrency: config.detection.requests,
   };
   const currentSettings = settings[active] || defaultSettings;
-  const useCLI = isReplyTest && currentSettings.runner !== "builtin";
-  const replyRunner = useCLI ? "codex_cli" : "builtin";
-  const runnerName = runnerLabel(replyRunner);
+  const hasRunner = active !== "siwc";
+  const useCLI = hasRunner && currentSettings.runner !== "builtin";
+  const selectedRunner: Runner = useCLI ? "codex_cli" : "builtin";
+  const cliAudio = active === "audio" && useCLI;
+  const turnSeconds = active === "pelican" ? cliLimits?.pelican_seconds
+    : active === "detection" || active === "audio" ? cliLimits?.challenge_seconds
+    : cliLimits?.turn_seconds;
+  const runnerName = runnerLabel(selectedRunner);
   const logout = useCallback((reason: string) => {
     request.current?.abort();
     clearTimeout(timer.current);
@@ -391,8 +399,8 @@ function EvaluationApp() {
         if (isReplyTest) {
           body.runs = snapshot.runs;
           body.method = active;
-          body.runner = replyRunner;
         }
+        if (hasRunner) body.runner = selectedRunner;
 
         if (active === "pelican") body.variant = snapshot.variant;
         if (active === "detection") body.concurrency = snapshot.concurrency;
@@ -474,6 +482,7 @@ function EvaluationApp() {
     if (useCLI) {
       if (!cliAvailable) return "CPA 运行环境中未找到 Codex CLI";
       if (a.source !== "auth_files" || a.provider !== "codex") return "CLI 仅支持 Codex 认证文件";
+      if (cliAudio && a.use_siwc) return "此凭证启用了 SIWC，请选择 API";
       if (a.unavailable) return "凭证暂不可用";
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$/.test(currentSettings.model)) return "请选择不带推理后缀的模型";
     }
@@ -545,7 +554,7 @@ function EvaluationApp() {
                 <span className="secondary mono result-model">
                   {r.model}
                   {r.effort ? " · " + r.effort : ""}
-                  {isReplyTest && " · " + runnerLabel(r.runner)}
+                  {hasRunner && " · " + runnerLabel(r.runner)}
                   {active === "detection"
                     ? " · " + percent(r.attribution?.probability)
                     : ""}
@@ -630,7 +639,7 @@ function EvaluationApp() {
                   (active !== "ciallo" ||
                     r.verdict === "pass" ||
                     r.verdict === "fail") &&
-                  (r.runner || "builtin") === replyRunner &&
+                  (r.runner || "builtin") === selectedRunner &&
                   r.model === currentSettings.model &&
                   (r.effort || "none") === currentSettings.effort &&
                   !r.error &&
@@ -660,7 +669,7 @@ function EvaluationApp() {
                   .map((r, i) => {
                     const s = verdict(r, active);
                     const dim =
-                      (r.runner || "builtin") !== replyRunner ||
+                      (r.runner || "builtin") !== selectedRunner ||
                       r.model !== currentSettings.model ||
                       (r.effort || "none") !== currentSettings.effort;
                     return (
@@ -759,7 +768,7 @@ function EvaluationApp() {
       width: 100,
       fixed: "right",
       render: (_: unknown, a: Credential) => {
-        const cancellable = (active === "detection" || active === "audio" || isReplyTest) && progress(a, active);
+        const cancellable = hasRunner && progress(a, active);
         return cancellable ? (
           <Button
             size="sm"
@@ -841,6 +850,11 @@ function EvaluationApp() {
             columns={[
               { title: "时间", dataIndex: "time", render: fmtTime },
               { title: "模型", dataIndex: "model" },
+              ...(hasRunner ? [{
+                title: "请求方式",
+                dataIndex: "runner",
+                render: (v?: string) => runnerLabel(v),
+              }] : []),
               {
                 title: "结果",
                 render: (_: unknown, r: RecordData) => {
@@ -1058,7 +1072,8 @@ function EvaluationApp() {
                     </PromptText>
                   ) : active === "audio" ? (
                     <div className="principle">
-                      <p>每个凭证只请求一次。模型回复仅含 L 和 S 时计为听到音频，允许长短顺序或数量有误。结果仅供初筛。</p>
+                      <p>每个凭证最多向上游请求一次。模型回复仅含 L 和 S 时计为听到音频，允许长短顺序或数量有误。结果仅供初筛。</p>
+                      <p>选择「CLI」时，插件通过 codex app-server 提交音频。如果客户端根据模型信息移除了音频，插件会显示“客户端未发送音频”，并在本地停止。</p>
                       <p>上游明确拒绝音频输入时显示“不支持音频”。请求成功但回复不符合格式时显示“没听到”。</p>
                       <PromptText>{config.audio_prompt}</PromptText>
                     </div>
@@ -1106,11 +1121,11 @@ function EvaluationApp() {
                 notFoundContent="模型列表为空，请刷新"
               />
             </FormField>
-            {isReplyTest && (
+            {hasRunner && (
               <FormField label="请求方式">
                 <ChoiceSelect
                   aria-label="请求方式"
-                  value={replyRunner}
+                  value={selectedRunner}
                   options={[
                     { value: "codex_cli", label: runnerLabel("codex_cli") },
                     { value: "builtin", label: runnerLabel("builtin") },
@@ -1191,11 +1206,12 @@ function EvaluationApp() {
           </FormLayout>
           {useCLI && (
             <div className="secondary" role="status">
+              {cliAudio && "CLI 通过 codex app-server 提交音频。若客户端省略音频，插件会在本地停止。启用 SIWC 的凭证请使用 API。"}
               {!cliAvailable
                 ? "CPA 运行环境中未找到 Codex CLI。请安装后刷新，或选择 API。"
-                : cliLimits
-                  ? `仅测试可用的 Codex 认证文件。最多同时检测 ${cliLimits.concurrency} 个账号，排队上限 ${cliLimits.queue_seconds} 秒，每轮限时 ${cliLimits.turn_seconds} 秒。超时跳过，不计入评分。`
-                  : "仅测试可用的 Codex 认证文件。每轮使用独立的 codex exec 进程。"}
+                : cliLimits && turnSeconds
+                  ? `仅测试可用的 Codex 认证文件。各检测共用 ${cliLimits.concurrency} 个 CLI 进程名额，排队上限 ${cliLimits.queue_seconds} 秒，每轮限时 ${turnSeconds} 秒。超时跳过，不计入评分。`
+                  : "仅测试可用的 Codex 认证文件。每轮使用独立的 Codex 进程。"}
             </div>
           )}
         </Panel>
@@ -1220,9 +1236,9 @@ function EvaluationApp() {
             </>
           ) : (
             <span>
-              每个凭证 {active === "detection" ? config.detection.requests : 1}{" "}
+              每个凭证{cliAudio ? "最多" : ""} {active === "detection" ? config.detection.requests : 1}{" "}
               次请求
-              {active === "detection" ? "（失败会重试）" : ""}
+              {active === "detection" && !useCLI ? "（失败会重试）" : ""}
             </span>
           )}
         </div>

@@ -90,9 +90,9 @@ func fingerprintRunResponse(body []byte) managementResponse {
 	if req.Concurrency < 1 || req.Concurrency > fingerprint.ChallengeCount {
 		return jsonError(http.StatusBadRequest, fmt.Sprintf("每凭证并发须为 1–%d", fingerprint.ChallengeCount))
 	}
-	return startRuns("fingerprint", req.runRequest, fingerprint.ChallengeCount,
+	return startRuns("fingerprint", &req.runRequest, "", fingerprint.ChallengeCount,
 		func(id string) {
-			records.Fingerprints.add(id, fingerprintRecord{record: skippedRecord(req.Model), DetectorRevision: fingerprint.Revision})
+			records.Fingerprints.add(id, fingerprintRecord{record: req.skippedRecord(), DetectorRevision: fingerprint.Revision})
 		},
 		func(ctx context.Context, auth credential, p *progress) { runFingerprint(ctx, auth, req, p) })
 }
@@ -100,6 +100,7 @@ func fingerprintRunResponse(body []byte) managementResponse {
 func runFingerprint(ctx context.Context, auth credential, req fingerprintRunRequest, p *progress) {
 	started := time.Now()
 	r := fingerprintRecord{record: newRecord(req.Model, started), DetectorRevision: fingerprint.Revision, Concurrency: req.Concurrency}
+	r.Runner = req.Runner
 	defer func() {
 		mu.Lock()
 		defer mu.Unlock()
@@ -131,7 +132,7 @@ func runFingerprint(ctx context.Context, auth credential, req fingerprintRunRequ
 				case <-ctx.Done():
 					return
 				}
-				result := collectFingerprintSample(ctx, auth, req.Model, challenges[i])
+				result := collectFingerprintSample(ctx, auth, req.runRequest, challenges[i], p)
 				<-fingerprintSlots
 				collected[i] = result
 				if result.finished {
@@ -139,14 +140,21 @@ func runFingerprint(ctx context.Context, auth credential, req fingerprintRunRequ
 					p.Done++
 					mu.Unlock()
 				}
+				if result.skipped {
+					return
+				}
 			}
 		}()
 	}
 	workers.Wait()
 
+	var skipReason string
 	var replies []fingerprint.Reply
 	for _, result := range collected {
-		if result.sample.Attempts > 0 {
+		if result.skipped {
+			skipReason = result.sample.Error
+		}
+		if result.sample.Attempts > 0 || result.skipped {
 			r.Samples = append(r.Samples, result.sample)
 			replies = append(replies, result.reply)
 			r.usage.add(result.usage)
@@ -158,6 +166,8 @@ func runFingerprint(ctx context.Context, auth credential, req fingerprintRunRequ
 	switch {
 	case err != nil:
 		r.Status, r.Error = "failed", "指纹评分失败："+err.Error()
+	case r.Attribution == nil && skipReason != "":
+		r.Status, r.Error = "skipped", skipReason
 	case r.Attribution == nil:
 		r.Status, r.Error = "failed", "未采集到有效数字序列"
 		if n := len(r.Samples); n > 0 && r.Samples[n-1].Error != "" {
@@ -178,12 +188,13 @@ type collectedFingerprint struct {
 	reply    fingerprint.Reply
 	usage    usage
 	finished bool
+	skipped  bool
 }
 
-func collectFingerprintSample(ctx context.Context, auth credential, model string, challenge fingerprint.Challenge) collectedFingerprint {
+func collectFingerprintSample(ctx context.Context, auth credential, req runRequest, challenge fingerprint.Challenge, p *progress) collectedFingerprint {
 	empty := fingerprint.Prepare("", challenge.ExpectedCount)
 	reply := empty
-	out, attempts, err := askCodex(ctx, auth, model, "", challenge.Instructions, challenge.Prompt, challengeTimeout, func(answer string) error {
+	out, attempts, err := req.askText(ctx, auth, p, "", cliTurn{instructions: challenge.Instructions, prompt: challenge.Prompt, limit: challengeTimeout}, func(answer string) error {
 		if len(answer) > fingerprintMaxText {
 			reply = empty
 			return errors.New("回答过长")
@@ -201,5 +212,5 @@ func collectFingerprintSample(ctx context.Context, auth credential, model string
 			sample.Error = modelCooldownMessage
 		}
 	}
-	return collectedFingerprint{sample: sample, reply: reply, usage: out.usage, finished: !errors.Is(err, context.Canceled)}
+	return collectedFingerprint{sample: sample, reply: reply, usage: out.usage, skipped: cliSkipped(req.binary, attempts, err), finished: !errors.Is(err, context.Canceled)}
 }

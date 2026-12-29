@@ -14,7 +14,7 @@ import (
 
 const (
 	pluginID      = "omcpa-codex-candy-eval"
-	pluginVersion = "0.4.10-omc.2"
+	pluginVersion = "0.4.10-omc.3"
 	ABIVersion    = 1
 	// rpcSchemaVersion is the version of CPA's plugin RPC contract, not of the state file.
 	rpcSchemaVersion = 6
@@ -225,8 +225,15 @@ func stateResponse() managementResponse {
 			views[i].Candies[j] = withCialloVerdict(r)
 		}
 	}
-	return jsonResponse(http.StatusOK, map[string]any{"credentials": views, "storage_error": storageError, "cli_available": cliAvailable,
-		"cli_limits": map[string]any{"concurrency": cap(cliPool.slots), "queue_seconds": int(cliPool.queueTimeout.Seconds()), "turn_seconds": int(cliPool.turnTimeout.Seconds())},
+	return jsonResponse(http.StatusOK, map[string]any{
+		"credentials": views, "storage_error": storageError, "cli_available": cliAvailable,
+		"cli_limits": map[string]any{
+			"concurrency":       cap(cliPool.slots),
+			"queue_seconds":     int(cliPool.queueTimeout.Seconds()),
+			"turn_seconds":      int(cliPool.turnTimeout.Seconds()),
+			"challenge_seconds": int(challengeTimeout.Seconds()),
+			"pelican_seconds":   int(answerTimeout.Seconds()),
+		},
 	})
 }
 

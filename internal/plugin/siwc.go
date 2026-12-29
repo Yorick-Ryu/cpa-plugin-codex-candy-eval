@@ -27,6 +27,7 @@ func siwcRunResponse(body []byte) managementResponse {
 	if json.Unmarshal(body, &req) != nil {
 		return jsonError(http.StatusBadRequest, "请求格式错误")
 	}
+	req.Runner = "" // SIWC always uses its own channel.
 	req.Model = strings.TrimSpace(req.Model)
 	if !validModelName(req.Model, false) {
 		return jsonError(http.StatusBadRequest, "请选择模型")

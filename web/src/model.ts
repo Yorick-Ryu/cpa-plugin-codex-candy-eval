@@ -1,10 +1,14 @@
 import type { StatusTone } from "./omc/common/StatusLabel";
 export type Test = "candy" | "ciallo" | "detection" | "audio" | "pelican" | "siwc";
+export type Runner = "builtin" | "codex_cli";
+export const runnerLabel = (runner?: string) =>
+  runner === "codex_cli" ? "CLI" : "API";
+
 export type RecordData = {
   code?: string;
   http_status?: number;
   method?: string;
-  runner?: "builtin" | "codex_cli";
+  runner?: Runner;
   verdict?: string;
   verdict_rule?: string;
   id?: string;
@@ -174,6 +178,7 @@ export function verdict(
       tone: "danger",
     };
   if (test === "audio") {
+    if (r.status === "client_omitted") return { label: "客户端未发送音频", tone: "neutral" };
     if (r.status === "heard") return { label: "听到音频", tone: "success" };
     if (r.status === "unsupported") return { label: "不支持音频", tone: "warn" };
     if (r.status === "unheard") return { label: "没听到", tone: "danger" };

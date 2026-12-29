@@ -50,6 +50,7 @@ func emptyState() state {
 
 // record is what the records of every test have.
 type record struct {
+	Runner     string    `json:"runner,omitempty"`
 	ID         string    `json:"id"`
 	Time       time.Time `json:"time"`
 	Model      string    `json:"model"`

@@ -84,12 +84,12 @@ func pelicanRunResponse(body []byte) managementResponse {
 	if !ok {
 		return jsonError(http.StatusBadRequest, "请选择版本")
 	}
-	return startRuns("pelican", req.runRequest, 1,
+	return startRuns("pelican", &req.runRequest, req.Effort, 1,
 		func(id string) {
-			records.Pelicans.add(id, pelicanRecord{record: skippedRecord(req.Model), Effort: req.Effort, Variant: variant.ID})
+			records.Pelicans.add(id, pelicanRecord{record: req.skippedRecord(), Effort: req.Effort, Variant: variant.ID})
 		},
-		func(ctx context.Context, auth credential, _ *progress) {
-			r := evaluatePelican(ctx, auth, req.Model, req.Effort, variant)
+		func(ctx context.Context, auth credential, p *progress) {
+			r := evaluatePelican(ctx, auth, req, variant, p)
 			mu.Lock()
 			defer mu.Unlock()
 			// Stopping ctx drops the run.
@@ -100,18 +100,21 @@ func pelicanRunResponse(body []byte) managementResponse {
 		})
 }
 
-func evaluatePelican(ctx context.Context, auth credential, model, effort string, variant pelicanVariant) pelicanRecord {
+func evaluatePelican(ctx context.Context, auth credential, req pelicanRunRequest, variant pelicanVariant, p *progress) pelicanRecord {
 	started := time.Now()
-	r := pelicanRecord{record: newRecord(model, started), Effort: effort, Variant: variant.ID}
+	r := pelicanRecord{record: newRecord(req.Model, started), Effort: req.Effort, Variant: variant.ID}
+	r.Runner = req.Runner
 	var page string
-	out, attempts, err := askCodex(ctx, auth, model, effort, "", variant.Prompt, answerTimeout, func(answer string) (err error) {
+	out, attempts, err := req.askText(ctx, auth, p, req.Effort, cliTurn{prompt: variant.Prompt, limit: answerTimeout}, func(answer string) (err error) {
 		page, err = variant.page(answer)
 		return err
 	})
 	r.DurationMS, r.Attempts, r.usage = time.Since(started).Milliseconds(), attempts, out.usage
 	if err != nil {
 		r.Status, r.Error = "failed", truncate(err.Error(), 500)
-		if isModelCooldown(err) {
+		if cliSkipped(req.binary, attempts, err) {
+			r.Status = "skipped"
+		} else if isModelCooldown(err) {
 			r.Status, r.Error = "skipped", modelCooldownMessage
 		}
 		return r

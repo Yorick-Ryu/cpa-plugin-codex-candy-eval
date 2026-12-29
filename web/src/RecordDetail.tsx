@@ -10,7 +10,7 @@ import {
 import React, { useMemo } from "react";
 
 import { StatusLabel } from "./omc-next/components/common/StatusLabel";
-import { fmtTime, percent, verdict, type RecordData, type Test } from "./model";
+import { fmtTime, percent, runnerLabel, verdict, type RecordData, type Test } from "./model";
 const md = window
   .markdownit({ breaks: true })
   .disable(["link", "image", "autolink"])
@@ -33,7 +33,7 @@ export function Answer({ record }: { record: RecordData }) {
     />
   );
 }
-export function RecordMeta({ record: r }: { record: RecordData }) {
+export function RecordMeta({ record: r, test }: { record: RecordData; test?: Test }) {
   return (
     <div className="record-meta">
       <span>{fmtTime(r.time)}</span>
@@ -44,6 +44,7 @@ export function RecordMeta({ record: r }: { record: RecordData }) {
       <span>
         {r.model}
         {r.effort ? ` · ${r.effort}` : ""}
+        {test !== "siwc" && " · " + runnerLabel(r.runner)}
       </span>
       <span>
         {r.duration_ms == null ? "—" : (r.duration_ms / 1000).toFixed(1) + "s"}
@@ -77,8 +78,11 @@ export function RecordDetail({
   const state = verdict(r, test);
   return (
     <div className="record-detail">
-      <RecordMeta record={r} />
+      <RecordMeta record={r} test={test} />
       <ResultLabels state={state} />
+      {test === "audio" && r.status === "client_omitted" && (
+        <p>Codex 客户端根据模型信息省略了音频。插件已在本地停止，未向上游模型发送请求。可用 API 单独检测上游。</p>
+      )}
       {test === "audio" && r.answer && <p className="mono">{r.answer}</p>}
       {test === "siwc" && state.reply && (
         r.answer ? <Answer record={r} /> : <p className="secondary">模型未返回文本</p>

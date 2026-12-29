@@ -56,7 +56,7 @@ func TestEvaluateAudio(t *testing.T) {
 				}
 				return tc.reply()
 			})
-			r := evaluateAudio(context.Background(), credential{ID: "a", Provider: "codex"}, "gpt-6.3-astra")
+			r := evaluateAudio(context.Background(), credential{ID: "a", Provider: "codex"}, runRequest{Model: "gpt-6.3-astra"}, nil)
 			if r.Status != tc.status || (r.Error != "") != (tc.status == "failed") || calls != 1 {
 				t.Fatalf("record = %+v after %d calls", r, calls)
 			}
@@ -79,7 +79,7 @@ func TestAudioRun(t *testing.T) {
 		}
 		return mockModelResponse(audioTones), nil
 	})
-	if r := audioRunResponse([]byte(`{"all":true,"model":"alias"}`)); string(r.Body) != `{"started":2,"unchecked":2}` {
+	if r := audioRunResponse([]byte(`{"all":true,"model":"alias","runner":"builtin"}`)); string(r.Body) != `{"started":2,"unchecked":2}` {
 		t.Fatalf("run = %s", r.Body)
 	}
 	tasks.Wait()

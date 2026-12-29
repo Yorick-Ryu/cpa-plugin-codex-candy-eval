@@ -189,7 +189,7 @@ const audio = parseState({credentials: [{...oldState, audios: [{status: "heard"}
 assert.equal(available(audio), false);
 assert.equal(module.exports.progress(audio, "audio").total, 1);
 assert.deepEqual(module.exports.recordsFor(audio, "audio"), [{status: "heard"}]);
-for (const [status, label] of Object.entries({heard: "听到音频", unsupported: "不支持音频", unheard: "没听到", failed: "测试失败", skipped: "已跳过"}))
+for (const [status, label] of Object.entries({client_omitted: "客户端未发送音频", heard: "听到音频", unsupported: "不支持音频", unheard: "没听到", failed: "测试失败", skipped: "已跳过"}))
   assert.equal(verdict({status}, "audio").label, label);
 const siwc = {...auth, siwc_bound:true, use_siwc:true, siwc:[]};
 assert.equal(module.exports.runBlocker(siwc, "siwc"), "");

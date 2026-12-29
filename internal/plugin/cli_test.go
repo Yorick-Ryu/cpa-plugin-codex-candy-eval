@@ -10,8 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"cpa-codex-candy-eval/internal/fingerprint"
 )
 
 func TestCLIBridgeSingleUse(t *testing.T) {
@@ -76,6 +79,17 @@ func TestCLIFailClosed(t *testing.T) {
 	} {
 		if got := candyRunResponse([]byte(raw)); got.StatusCode != want {
 			t.Fatalf("got %d expected %d", got.StatusCode, want)
+		}
+	}
+	for _, run := range []func([]byte) managementResponse{fingerprintRunResponse, pelicanRunResponse} {
+		for raw, want := range map[string]int{
+			`{"model":"m","variant":"original","runner":"unknown"}`:          400,
+			`{"model":"--config","variant":"original","runner":"codex_cli"}`: 400,
+			`{"model":"m","variant":"original","runner":"codex_cli"}`:        503,
+		} {
+			if got := run([]byte(raw)); got.StatusCode != want {
+				t.Fatalf("got %d expected %d", got.StatusCode, want)
+			}
 		}
 	}
 }
@@ -161,6 +175,13 @@ func TestCLICancellation(t *testing.T) {
 	if os.Getenv("CPA_CANDY_TEST_CLI") != "1" {
 		t.Skip("requires installed CLI")
 	}
+	t.Run("exec", func(t *testing.T) { testCancelCLI(t, "gpt-5.5", cliTurn{prompt: "ciallo"}) })
+	t.Run("app-server", func(t *testing.T) {
+		testCancelCLI(t, "gpt-6.3-astra", cliTurn{nativeAudio: true, prompt: audioPrompt})
+	})
+}
+
+func testCancelCLI(t *testing.T, model string, turn cliTurn) {
 	setupTest(t)
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
@@ -169,6 +190,9 @@ func TestCLICancellation(t *testing.T) {
 	ready := make(chan struct{}, 1)
 	closed := make(chan struct{}, 1)
 	stream := streamHost(func(method string, payload any) (json.RawMessage, error) {
+		if method == "host.auth.get" {
+			return json.RawMessage(`{"json":{}}`), nil
+		}
 		if method != "host.model.execute_stream" {
 			t.Error("unexpected call")
 		}
@@ -186,7 +210,7 @@ func TestCLICancellation(t *testing.T) {
 	}
 	finished := make(chan error, 1)
 	go func() {
-		_, _, err := askCLI(ctx, codexExecutable(), credential{ID: "stalled", Provider: "codex", Source: credentialSourceFile}, "gpt-5.5", "low", "ciallo", nil)
+		_, _, err := askCLI(ctx, codexExecutable(), credential{ID: "stalled", AuthIndex: "idx", Provider: "codex", Source: credentialSourceFile}, model, "low", turn, nil)
 		finished <- err
 	}()
 	select {
@@ -210,5 +234,69 @@ func TestCLICancellation(t *testing.T) {
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
 		t.Fatal("incomplete temporary directory cleanup")
+	}
+}
+
+func TestCLIExtendedEvaluations(t *testing.T) {
+	if os.Getenv("CPA_CANDY_TEST_CLI") != "1" {
+		t.Skip("requires installed CLI")
+	}
+	setupTest(t)
+	t.Setenv("TMPDIR", t.TempDir())
+	const instruction = "Return only numbers.\nDo not use tools."
+	var calls atomic.Int32
+	hostCall = streamHost(func(method string, payload any) (json.RawMessage, error) {
+		if method == "host.auth.list" {
+			return json.RawMessage(`{"files":[{"id":"a","provider":"codex"},{"id":"b","provider":"other"}]}`), nil
+		}
+		req := payload.(map[string]any)
+		if req["auth_id"] != "a" || !strings.HasPrefix(req["headers"].(http.Header).Get("User-Agent"), "codex_exec/") {
+			t.Error("wrong credential or client")
+		}
+		calls.Add(1)
+		body, prompt := sentTurn(payload)
+		input := body["input"].([]any)
+		last := input[len(input)-1].(map[string]any)
+		content := last["content"].([]any)
+		if len(content) != 1 {
+			t.Error("audio leaked to a text request")
+		}
+		switch prompt {
+		case pelicanVariants[0].Prompt:
+			return mockModelResponse("<html>test</html>"), nil
+		case "test challenge":
+			for _, part := range input {
+				msg := part.(map[string]any)
+				raw, _ := json.Marshal(msg["content"])
+				if msg["role"] == "developer" && strings.Contains(string(raw), "Return only numbers.") {
+					return mockModelResponse("invalid"), nil
+				}
+			}
+			t.Error("developer instruction missing")
+		default:
+			if !strings.Contains(prompt, "355") {
+				t.Error("wrong fingerprint prompt")
+			}
+		}
+		return mockModelResponse(strings.Repeat("10,340,", 160)), nil
+	})
+	for _, run := range []func([]byte) managementResponse{pelicanRunResponse, fingerprintRunResponse} {
+		resp := run([]byte(`{"model":"gpt-5.5","all":true,"runner":"codex_cli","variant":"original","effort":"low"}`))
+		if resp.StatusCode != 200 {
+			t.Fatalf("start: %s", resp.Body)
+		}
+		tasks.Wait()
+	}
+	records, loaded = emptyState(), false
+	loadState()
+	if p := records.Pelicans["a"]; len(p) != 1 || p[0].Runner != cliRunner || p[0].HTML != "<html>test</html>" || p[0].Attempts != 1 {
+		t.Fatalf("pelican: %+v", p)
+	}
+	if f := records.Fingerprints["a"]; len(f) != 1 || f[0].Runner != cliRunner || f[0].Status != "completed" || len(f[0].Samples) != 3 || f[0].InputTokens != 36 {
+		t.Fatalf("fingerprint: %+v", f)
+	}
+	result := collectFingerprintSample(t.Context(), credential{ID: "a", Source: credentialSourceFile, Provider: "codex"}, runRequest{Model: "gpt-5.5", Runner: cliRunner, binary: codexExecutable()}, fingerprint.Challenge{Prompt: "test challenge", Instructions: instruction, ExpectedCount: 355}, nil)
+	if result.sample.Error != "有效数字不足" || calls.Load() != 5 {
+		t.Fatalf("sample: %+v calls: %d", result.sample, calls.Load())
 	}
 }

@@ -33,7 +33,7 @@ func TestCLIBatchSharesSlots(t *testing.T) {
 		all.Add(1)
 		go func() {
 			defer all.Done()
-			_, _, err := pool.run(ctx, nil, func(ctx context.Context) (modelResponse, int, error) {
+			_, _, err := pool.run(ctx, nil, pool.turnTimeout, func(ctx context.Context) (modelResponse, int, error) {
 				n := active.Add(1)
 				defer active.Add(-1)
 				for v := peak.Load(); v < n && !peak.CompareAndSwap(v, n); v = peak.Load() {
@@ -77,7 +77,7 @@ func TestCLIQueueCancellation(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := pool.run(ctx, p, func(context.Context) (modelResponse, int, error) {
+		_, _, err := pool.run(ctx, p, pool.turnTimeout, func(context.Context) (modelResponse, int, error) {
 			t.Error("cancelled turn started")
 			return modelResponse{}, 0, nil
 		})
@@ -125,6 +125,18 @@ func TestCLIQueueExpirySkipsBatch(t *testing.T) {
 	if len(rows) != 1 || rows[0].Status != "skipped" || rows[0].Attempts != 0 || rows[0].Verdict != "" || rows[0].Error != errCLIQueueTimeout.Error() {
 		t.Fatalf("unexpected queue result: %+v", rows)
 	}
+	for _, run := range []func([]byte) managementResponse{fingerprintRunResponse, audioRunResponse, pelicanRunResponse} {
+		resp := run([]byte(`{"runner":"codex_cli","all":true,"model":"gpt-5.5","variant":"original","concurrency":3}`))
+		if resp.StatusCode != 200 {
+			t.Fatalf("start failed: %d", resp.StatusCode)
+		}
+		tasks.Wait()
+	}
+	for _, r := range []record{records.Audios["queued"][0].record, records.Pelicans["queued"][0].record, records.Fingerprints["queued"][0].record} {
+		if r.Runner != cliRunner || r.Status != "skipped" || r.Error != errCLIQueueTimeout.Error() {
+			t.Fatalf("queue timeout: %+v", r)
+		}
+	}
 	if len(running) != 0 || len(cliPool.slots) != 1 {
 		t.Fatal("leaked job or released another task's slot")
 	}
@@ -137,7 +149,7 @@ func TestCLITurnTimeoutHoldsSlotUntilCleanup(t *testing.T) {
 	release := make(chan struct{})
 	var unblock sync.Once
 	defer func() { unblock.Do(func() { close(release) }); tasks.Wait() }()
-	_, _, err := pool.run(t.Context(), nil, func(ctx context.Context) (modelResponse, int, error) {
+	_, _, err := pool.run(t.Context(), nil, pool.turnTimeout, func(ctx context.Context) (modelResponse, int, error) {
 		<-release // simulate a host call that cannot be cancelled until the stream opens
 		return modelResponse{Answer: "late"}, 1, nil
 	})

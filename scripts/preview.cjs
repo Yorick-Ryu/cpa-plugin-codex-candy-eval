@@ -192,7 +192,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === base + "/state")
     return send(res, {
       cli_available: true,
-      cli_limits: { concurrency: 4, queue_seconds: 180, turn_seconds: 60 },
+      cli_limits: { concurrency: 4, queue_seconds: 180, turn_seconds: 60, challenge_seconds: 180, pelican_seconds: 600 },
       credentials: auths.map((a) => ({
         ...a,
         candies: a.results.map((r) => ({

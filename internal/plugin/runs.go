@@ -17,6 +17,7 @@ type progress struct {
 	Done       int    `json:"done"`
 	Total      int    `json:"total"`
 	Cancelling bool   `json:"cancelling,omitempty"`
+	waiting    int    // Several fingerprint challenges may be queued at once.
 	cancel     context.CancelFunc
 }
 
@@ -26,10 +27,18 @@ var running = map[string]*progress{}
 // runRequest selects the credentials a test runs on and its model. ModelCatalog lists the models of the
 // credentials whose model list the page could read.
 type runRequest struct {
+	Runner        string              `json:"runner,omitempty"`
 	CredentialIDs []string            `json:"credential_ids"`
 	All           bool                `json:"all"`
 	Model         string              `json:"model"`
 	ModelCatalog  map[string][]string `json:"model_catalog,omitempty"`
+	binary        string              // Resolved by startRuns, never supplied by the client.
+}
+
+func (req runRequest) skippedRecord() record {
+	r := skippedRecord(req.Model)
+	r.Runner = req.Runner
+	return r
 }
 
 type runSummary struct {
@@ -42,12 +51,32 @@ type runSummary struct {
 // startRuns starts test, which takes total steps, on each selected credential that is idle. Credentials
 // whose model list lacks the model get skip instead, which runs with mu held. run goes in a goroutine of its
 // own, with a context that ends when the run is cancelled or the plugin quiesces.
-func startRuns(test string, req runRequest, total int, skip func(id string), run func(ctx context.Context, auth credential, p *progress)) managementResponse {
+func startRuns(test string, req *runRequest, effort string, total int, skip func(id string), run func(ctx context.Context, auth credential, p *progress)) managementResponse {
+	if req.Runner == "builtin" {
+		req.Runner = ""
+	}
+	if req.Runner != "" && req.Runner != cliRunner {
+		return jsonError(http.StatusBadRequest, "未知检测方式")
+	}
+	if req.Runner != "" {
+		if !validCLIOptions(req.Model, effort) {
+			return jsonError(http.StatusBadRequest, "CLI 不支持该模型名称或推理强度")
+		}
+		req.binary = codexExecutable()
+		if req.binary == "" {
+			return jsonError(http.StatusServiceUnavailable, "CPA 运行环境中未找到可执行的 Codex CLI")
+		}
+	}
 	auths, err := selectedCredentials(req.CredentialIDs, req.All)
 	if err != nil {
 		return jsonError(http.StatusBadGateway, err.Error())
 	}
-	return startCredentialRuns(test, req, auths, total, skip, run)
+	if req.Runner != "" {
+		auths = slices.DeleteFunc(auths, func(a credential) bool {
+			return a.Source != credentialSourceFile || a.Provider != "codex" || a.Unavailable
+		})
+	}
+	return startCredentialRuns(test, *req, auths, total, skip, run)
 }
 
 func startCredentialRuns(test string, req runRequest, auths []credential, total int, skip func(string), run func(context.Context, credential, *progress)) managementResponse {
@@ -74,7 +103,7 @@ func startCredentialRuns(test string, req runRequest, auths []credential, total 
 		}
 		summary.Started++
 		ctx, cancel := context.WithCancel(runCtx)
-		p := &progress{Test: test, Model: req.Model, Total: total, cancel: cancel}
+		p := &progress{Test: test, Runner: req.Runner, Model: req.Model, Total: total, cancel: cancel}
 		running[auth.ID] = p
 		tasks.Add(1)
 		go func() {
