@@ -482,7 +482,6 @@ function EvaluationApp() {
     if (useCLI) {
       if (!cliAvailable) return "CPA 运行环境中未找到 Codex CLI";
       if (a.source !== "auth_files" || a.provider !== "codex") return "CLI 仅支持 Codex 认证文件";
-      if (cliAudio && a.use_siwc) return "此凭证启用了 SIWC，请选择 API";
       if (a.unavailable) return "凭证暂不可用";
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,199}$/.test(currentSettings.model)) return "请选择不带推理后缀的模型";
     }
@@ -1206,7 +1205,7 @@ function EvaluationApp() {
           </FormLayout>
           {useCLI && (
             <div className="secondary" role="status">
-              {cliAudio && "CLI 通过 codex app-server 提交音频。若客户端省略音频，插件会在本地停止。启用 SIWC 的凭证请使用 API。"}
+              {cliAudio && "CLI 通过 codex app-server 提交音频。音频检测使用普通 OAuth，无需关闭 SIWC。若客户端省略音频，插件会在本地停止。"}
               {!cliAvailable
                 ? "CPA 运行环境中未找到 Codex CLI。请安装后刷新，或选择 API。"
                 : cliLimits && turnSeconds

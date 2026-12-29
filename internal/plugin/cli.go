@@ -20,7 +20,10 @@ import (
 	"time"
 )
 
-const cliRunner = "codex_cli"
+const (
+	cliRunner     = "codex_cli"
+	cliClientName = "codex_exec"
+)
 
 // Each turn owns a CLI process, a private working directory and a single-use
 // loopback listener. Limit the number of processes even for "test all".
@@ -198,12 +201,7 @@ func (b *cliBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// app-server identifies its embedding client. Never relabel it as exec.
-	expectedClient := "codex_exec"
-	if b.nativeAudio {
-		expectedClient = pluginID
-	}
-	if !strings.HasPrefix(r.UserAgent(), expectedClient+"/") {
+	if !strings.HasPrefix(r.UserAgent(), cliClientName+"/") {
 		http.Error(w, "unexpected Codex client", http.StatusBadRequest)
 		return
 	}
@@ -237,12 +235,8 @@ func (b *cliBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if b.nativeAudio {
-		localErr := checkNativeAudio(last.Content)
-		if localErr == nil {
-			localErr = checkAudioRoute(b.auth)
-		}
-		if localErr != nil {
-			b.result <- cliResult{err: localErr}
+		if err := checkNativeAudio(last.Content); err != nil {
+			b.result <- cliResult{err: err}
 			http.Error(w, "native audio unavailable", http.StatusBadRequest)
 			return
 		}

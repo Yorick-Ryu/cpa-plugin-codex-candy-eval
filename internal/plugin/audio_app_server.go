@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"strings"
 )
 
 var errClientOmittedAudio = errors.New("Codex 客户端未发送音频")
@@ -24,22 +25,20 @@ func checkNativeAudio(parts []codexContent) error {
 	return nil
 }
 
-// Unlike codex exec, app-server uses the embedding client's name. Confirm
-// CPA won't route the request to a separate SIWC account before forwarding.
-func checkAudioRoute(auth credential) error {
-	metadata, err := readCodexMetadata(auth)
-	if err != nil {
-		return err
-	}
-	if _, enabled := metadata.siwcState(); enabled {
-		return errors.New("已跳过：启用 SIWC 的凭证请使用 API，避免音频检测走 SIWC 通道")
-	}
-	return nil
-}
-
 // Use one ephemeral thread over stdio. The CLI handles the audio input;
 // only the local bridge can forward a single, validated turn to CPA.
 func runAudioAppServer(ctx context.Context, cmd *exec.Cmd, model string) error {
+	// Match codex exec's clientInfo so app-server generates the same User-Agent
+	// and Originator, including the installed CLI version in the UA suffix.
+	versionCmd := exec.CommandContext(ctx, cmd.Path, "--version")
+	versionCmd.Dir, versionCmd.Env, versionCmd.WaitDelay = cmd.Dir, cmd.Env, cmd.WaitDelay
+	isolateCLIProcess(versionCmd)
+	output, err := versionCmd.Output()
+	version, ok := strings.CutPrefix(strings.TrimSpace(string(output)), "codex-cli ")
+	if err != nil || !ok || version == "" || strings.ContainsAny(version, " \t\r\n") {
+		return errCLIIncomplete
+	}
+
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -103,7 +102,7 @@ func runAudioAppServer(ctx context.Context, cmd *exec.Cmd, model string) error {
 		return event{}, errCLIIncomplete
 	}
 	_, err = call(1, "initialize", map[string]any{
-		"clientInfo":   map[string]string{"name": pluginID, "version": pluginVersion},
+		"clientInfo":   map[string]string{"name": cliClientName, "version": version},
 		"capabilities": map[string]bool{"experimentalApi": true},
 	})
 	if err != nil {

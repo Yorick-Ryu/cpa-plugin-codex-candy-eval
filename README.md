@@ -124,7 +124,9 @@ plugins:
 | CLI | 插件通过 `codex app-server` 的 `turn/start` 提交文字和 WAV。客户端决定是否保留音频，插件核对原始音频后才转发。 |
 | API | 插件直接构造包含文字和 WAV 的请求。 |
 
-音频检测的 CLI 模式只对可用且未启用 SIWC 的 Codex 认证文件开放。app-server 使用插件自己的客户端标识，启用 SIWC 时 CPA 可能选用另一条通道。无法核对通道或客户端未发送完整音频时，插件不会向模型发起请求，也不会自动切换检测方式。
+音频检测的 CLI 模式使用可用的 Codex 认证文件。插件用本机 Codex CLI 的版本和 `codex_exec` 标识初始化 `codex app-server`，由它生成与 `codex exec` 一致的 User-Agent。CPA 按普通 OAuth 处理，无需关闭凭证的 SIWC 开关。独立的「SIWC 检测」仍走 SIWC 通道。
+
+如果客户端未发送完整音频，插件会在本地停止，不会向模型发起请求，也不会自动切换检测方式。
 
 插件向所选模型发送一段蜂鸣音，要求用 L 和 S 表示长短。模型列表中有 `gpt-6.3-astra` 时优先选用，也可以手动切换。每个凭证最多向模型发一次请求。
 
