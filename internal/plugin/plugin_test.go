@@ -43,6 +43,25 @@ func setupTest(t *testing.T) {
 	}
 }
 
+func TestManagementRegistersRelativeRouteKeys(t *testing.T) {
+	var env struct {
+		Result struct {
+			Routes []struct{ Method, Path string }
+		}
+	}
+	if err := json.Unmarshal(HandleMethod("management.register", nil), &env); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.Result.Routes) != len(routes) {
+		t.Fatalf("registered %d routes, want %d", len(env.Result.Routes), len(routes))
+	}
+	for i, route := range env.Result.Routes {
+		if route.Method != routes[i].method || route.Path != "/plugins/"+pluginID+routes[i].path {
+			t.Fatalf("unexpected scoped route key: %+v", route)
+		}
+	}
+}
+
 func TestRegistration(t *testing.T) {
 	setupTest(t)
 	var reg struct {

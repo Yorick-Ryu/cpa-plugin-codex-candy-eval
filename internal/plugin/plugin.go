@@ -14,12 +14,14 @@ import (
 
 const (
 	pluginID      = "omcpa-codex-candy-eval"
-	pluginVersion = "0.4.10-omc.6"
+	pluginVersion = "0.4.10-omc.7"
 	ABIVersion    = 1
 	// rpcSchemaVersion is the version of CPA's plugin RPC contract, not of the state file.
 	rpcSchemaVersion = 6
-	managementBase   = "/v0/management/plugins/" + pluginID
-	uiPath           = "/v0/resource/plugins/" + pluginID + "/ui"
+	routePrefix      = "/plugins/" + pluginID
+	// CPA normalizes v8 scoped requests to this internal ABI key before management.handle.
+	managementBase = "/v0/management" + routePrefix
+	uiPath         = "/v0/resource/plugins/" + pluginID + "/ui"
 )
 
 var hostCall func(method string, payload any) (json.RawMessage, error)
@@ -91,7 +93,7 @@ func HandleMethod(method string, request []byte) (response []byte) {
 	case "management.register":
 		registered := make([]map[string]string, len(routes))
 		for i, r := range routes {
-			registered[i] = map[string]string{"Method": r.method, "Path": managementBase + r.path, "Description": r.description}
+			registered[i] = map[string]string{"Method": r.method, "Path": routePrefix + r.path, "Description": r.description}
 		}
 		return okEnvelope(map[string]any{
 			"routes":    registered,

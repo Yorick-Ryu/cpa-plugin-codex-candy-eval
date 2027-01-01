@@ -37,7 +37,9 @@ docker compose -f "$compose" ps "$service"
 EOF
 
 echo "==> Checking plugin status"
-curl -fsS --retry 20 --retry-delay 2 --retry-all-errors -H "Authorization: Bearer $CPA_MANAGEMENT_PASSWORD" "$CPA_BASE_URL/v0/management/plugins" |
+curl -fsS --retry 20 --retry-delay 2 --retry-all-errors -H "Authorization: Bearer $CPA_MANAGEMENT_PASSWORD" "$CPA_BASE_URL/v8/management/plugins" |
   jq -e --arg id "$id" --arg target "$target" \
-    '.plugins[] | select(.id == $id and .registered and .effective_enabled and (.path | endswith("/" + $target))) | {path, registered, effective_enabled}' ||
+    '.plugins[] | select(.id == $id and .registered and .effective_enabled and (.fused != true)
+      and (.runtime_generation | numbers > 0) and (.path | endswith("/" + $target)))
+      | {path, registered, effective_enabled}' ||
   { echo "$target did not load; check the store.version pin or restore the backup above." >&2; exit 1; }

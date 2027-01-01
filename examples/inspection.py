@@ -2,7 +2,9 @@
 """糖果巡检：确认账号恢复或降智后调整 priority，并通过 ntfy 或 Bark 通知。"""
 import base64
 import fnmatch
+import functools
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -26,23 +28,60 @@ NTFY_PASSWORD = ""                   # ntfy 密码或访问令牌
 BARK_URL = ""                        # Bark 推送地址；留空不通知
 MAX_WAIT_MINUTES = 30                # 每轮测试完成的等待上限（分钟）
 
-PLUGIN = "/v0/management/plugins/omcpa-codex-candy-eval"
+PLUGIN_ID = "omcpa-codex-candy-eval"
+PLUGIN = f"/v8/management/plugin-routes/{PLUGIN_ID}/plugins/{PLUGIN_ID}"
+
+
+@functools.lru_cache(maxsize=1)
+def plugin_headers():
+    plugins = api("GET", "/v8/management/plugins").get("plugins", [])
+    entry = next((p for p in plugins if p.get("id") == PLUGIN_ID), {})
+    generation = str(entry.get("runtime_generation", ""))
+    if (entry.get("registered") is not True or entry.get("effective_enabled") is not True
+            or entry.get("fused") or not re.fullmatch(r"[1-9][0-9]{0,19}", generation)
+            or int(generation) >= 2**64):
+        raise SystemExit("糖果插件未就绪或缺少有效的运行代次")
+    headers = {"X-CPA-Plugin-Generation": generation}
+    digest = entry.get("artifact_sha256")
+    if digest:
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            raise SystemExit("糖果插件的 SHA-256 摘要无效")
+        headers["X-CPA-Plugin-SHA256"] = digest
+    return headers
 
 
 def api(method, path, body=None):
-    request = urllib.request.Request(
-        CPA_URL.rstrip("/") + path,
-        method=method,
-        data=None if body is None else json.dumps(body).encode(),
-        headers={"Authorization": "Bearer " + MANAGEMENT_KEY, "Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as error:
-        raise SystemExit(f"{method} {path} 失败（HTTP {error.code}）：{error.read().decode(errors='replace')}")
-    except urllib.error.URLError as error:
-        raise SystemExit(f"{method} {path} 失败：{error.reason}")
+    scoped = path.startswith(PLUGIN + "/")
+    if not path.startswith("/v8/management/"):
+        raise ValueError("仅支持 CPA v8 管理接口")
+    for attempt in range(2):
+        headers = {"Authorization": "Bearer " + MANAGEMENT_KEY, "Content-Type": "application/json"}
+        if scoped:
+            headers.update(plugin_headers())
+        request = urllib.request.Request(
+            CPA_URL.rstrip("/") + path,
+            method=method,
+            data=None if body is None else json.dumps(body).encode(),
+            headers=headers,
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            message = error.read().decode(errors="replace")
+            if scoped and error.code == 409:
+                try:
+                    detail = json.loads(message)
+                except ValueError:
+                    detail = None
+                if isinstance(detail, dict) and detail.get("error") in (
+                        "plugin_generation_mismatch", "plugin_artifact_mismatch"):
+                    plugin_headers.cache_clear()
+                    if method == "GET" and attempt == 0:
+                        continue
+            raise SystemExit(f"{method} {path} 失败（HTTP {error.code}）：{message}")
+        except urllib.error.URLError as error:
+            raise SystemExit(f"{method} {path} 失败：{error.reason}")
 
 
 def notify(title, message):
