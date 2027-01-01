@@ -26,12 +26,12 @@ NTFY_PASSWORD = ""                   # ntfy 密码或访问令牌
 BARK_URL = ""                        # Bark 推送地址；留空不通知
 MAX_WAIT_MINUTES = 30                # 每轮测试完成的等待上限（分钟）
 
-PLUGIN = "/plugins/omcpa-codex-candy-eval"
+PLUGIN = "/v0/management/plugins/omcpa-codex-candy-eval"
 
 
 def api(method, path, body=None):
     request = urllib.request.Request(
-        CPA_URL.rstrip("/") + "/v0/management" + path,
+        CPA_URL.rstrip("/") + path,
         method=method,
         data=None if body is None else json.dumps(body).encode(),
         headers={"Authorization": "Bearer " + MANAGEMENT_KEY, "Content-Type": "application/json"},
@@ -174,7 +174,7 @@ def main():
             elif not available(current.get(c["id"])) or is_free(current[c["id"]]):
                 status = f"{reason}，账号不可测试或为 Free，未调整 priority"
             else:
-                api("PATCH", "/auth-files/fields", {"name": c["name"], "priority": priority})
+                api("PATCH", "/v8/management/credentials/fields", {"name": c["name"], "priority": priority})
                 status = f"{reason}，{transition}"
                 changed[priority].append(f"- {c['name']}：{transition}")
         print(f"  {c['name']}：{status}")

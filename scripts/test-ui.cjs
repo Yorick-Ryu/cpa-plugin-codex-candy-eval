@@ -156,15 +156,20 @@ const stableID = (kind, parts) => kind + ':' + crypto.createHash('sha256').updat
   theming.window = { get parent() { throw new Error('Cross-origin frame'); } };
   assert.doesNotThrow(() => vm.runInContext('followPanelTheme()', theming));
   const key = 'synthetic-private-api-key';
-  const config = {
-    'codex-api-key': [{ 'api-key': key, prefix: 'prefix', headers: { Z: 'z', A: 'a' }, weight: 0, priority: 99 }, { 'api-key': key, prefix: 'prefix', headers: { A: 'a', Z: 'z' }, 'excluded-models': ['gpt-test', ' * '] }],
-    'claude-api-key': [{ 'base-url': 'https://example.test' }],
-    'meta-api-key': [{ 'api-key': 'meta-test-key' }],
-    'vertex-api-key': [{ 'api-key': 'vertex-key', 'excluded-models': ['*'], priority: -3 }],
-    'openai-compatibility': [{ name: 'Demo', disabled: true, 'api-key-entries': [{ 'api-key': key }] }, { name: 'Demo', priority: 7, 'api-key-entries': [{ 'api-key': key, priority: 100 }] }, { name: 'No-key', priority: 9, 'base-url': 'https://example.test' }],
-  };
+  const config = {'api-keys': {
+    codex: [{ name:'Codex', 'base-url': 'https://api.example.test', prefix: '/prefix/', headers: { Z: 'z', A: 'a' }, priority: 99,
+      keys: [{ 'api-key': key, weight: 0 }, { 'api-key': key, priority: 0, headers: { A: 'a', Z: 'z' }, 'excluded-models': ['gpt-test', ' * '] }] }],
+    claude: [{ 'base-url': 'https://example.test', keys: [{}] }],
+    meta: [{ name: 'Default', keys: [{ 'api-key': 'meta-test-key' }] }],
+    vertex: [{ 'excluded-models': ['*'], priority: -3, keys: [{ 'api-key': 'vertex-key' }] }],
+    'openai-compatibility': [
+      { name: 'Demo', 'base-url': 'https://demo.test', disabled: true, keys: [{ 'api-key': key }] },
+      { name: 'Demo', 'base-url': 'https://demo.test', priority: 7, keys: [{ 'api-key': key, priority: 100 }] },
+      { name: 'No-key', priority: 9, 'base-url': 'https://example.test', keys: [] }
+    ],
+  }};
   const credentials = plain(await run(`configuredCredentials(${JSON.stringify(config)})`));
-  const codexID = stableID('codex:apikey', [key, '', '', 'prefix', 'A\0a\0Z\0z\0']);
+  const codexID = stableID('codex:apikey', [key, 'https://api.example.test', '', 'prefix', 'A\0a\0Z\0z\0']);
   const codex = credentials.filter(x => x.provider === 'codex');
   assert.equal(codex[0].id, codexID);
   assert.equal(codex[0].name, 'synthe…-key');
@@ -177,26 +182,26 @@ const stableID = (kind, parts) => kind + ':' + crypto.createHash('sha256').updat
   assert.equal(credentials.find(x => x.provider === 'openai-compatible-demo').priority, 7, 'OpenAI-compatible keys inherit the provider priority');
   assert.equal(credentials.find(x => x.provider === 'openai-compatible-no-key').priority, 9);
   assert.equal(credentials.find(x => x.provider === 'claude').id, stableID('claude:apikey', ['', 'https://example.test', '', '', '']));
-  assert.equal(credentials.find(x => x.provider === 'openai-compatible-demo').id, stableID('openai-compatibility:demo', [key, '', '']));
+  assert.equal(credentials.find(x => x.provider === 'openai-compatible-demo').id, stableID('openai-compatibility:demo', [key, 'https://demo.test', '']));
   assert.equal(credentials.find(x => x.provider === 'openai-compatible-no-key').id, stableID('openai-compatibility:no-key', ['https://example.test']));
   assert.equal(credentials.find(x => x.provider === 'vertex').disabled, true);
   assert(!JSON.stringify(credentials).includes(key));
   assert.equal(credentials.find(x => x.provider === 'claude').base_url, 'https://example.test');
   assert.equal(credentials.find(x => x.provider === 'openai-compatible-demo').provider_name, 'Demo');
-  for (const [field, family] of [['gemini-api-key','gemini'],['claude-api-key','claude'],['meta-api-key','meta'],['vertex-api-key','vertex']]) {
-    const runtime = {[field]:[{'api-key':key,'base-url':'https://a.test'},{'api-key':key,'base-url':'https://a.test'}]};
-    const groups = {[family]:[{name:' First ','base-url':'https://a.test',keys:[{'api-key':key}]},{name:'Second','base-url':'https://a.test',keys:[{'api-key':key}]}]};
-    const named = plain(await run(`configuredCredentials(${JSON.stringify(runtime)}, ${JSON.stringify(groups)})`));
-    assert.deepEqual(named.map(a => a.id), plain(await run(`configuredCredentials(${JSON.stringify(runtime)})`)).map(a => a.id), 'names must not change CPA identities');
-    assert.deepEqual(named.map(a => a.provider_name), ['First','Second'], family + ' names must follow source order');
-  }
-  const groupNames = (runtime, groups) => run(`configuredCredentials(${JSON.stringify(runtime)}, ${JSON.stringify(groups)})`).then(list => plain(list.map(a => a.provider_name)));
-  assert.deepEqual(await groupNames({'meta-api-key':[{'api-key':'k','base-url':'https://default.test'}]}, {meta:[{name:'Default',keys:[{'api-key':'k'}]}]}), ['Default'], 'URLs CPA fills in must keep the group name');
-  assert.deepEqual(await groupNames({'gemini-api-key':[{'api-key':'k',prefix:'a',headers:{A:'a'}},{'api-key':'k',prefix:'b',headers:{B:'b'}}]}, {gemini:[
-    {name:'First',prefix:'/a/',headers:{' A ':' a ','':'x'},keys:[{'api-key':'k',headers:null}]},
+  const meta = credentials.find(x => x.provider === 'meta');
+  assert.equal(meta.id, stableID('meta:apikey', ['meta-test-key','https://api.meta.ai/v1','','','']));
+  assert.equal(meta.provider_name, 'Default');
+  const groups = {gemini:[
+    {name:' First ',prefix:'/a/',headers:{' A ':' a ','':'x'},keys:[{'api-key':'k',headers:null}]},
     {name:'Duplicate',prefix:'a',headers:{A:'a'},keys:[{'api-key':'k'}]},
     {name:'Override',prefix:'group',keys:[{'api-key':'k',prefix:'b',headers:{B:'b'}}]},
-  ]}), ['First','Override'], 'deduplicated keys and key overrides must not shift names');
+    {name:'Pooled','connection-pool':{enabled:true,'idle-conn-timeout':'2m'},keys:[{'api-key':'k','connection-pool':{enabled:false}}]},
+  ]};
+  const named = plain(await run(`configuredCredentials({'api-keys':${JSON.stringify(groups)}})`));
+  assert.deepEqual(named.map(a => a.provider_name), ['First','Override','Pooled'], 'deduplicated keys and key overrides must not shift names');
+  assert.equal(named[0].id, stableID('gemini:apikey', ['k','','','a','A\0a\0']));
+  assert.equal(named[1].id, stableID('gemini:apikey', ['k','','','b','B\0b\0']));
+  assert.equal(named[2].id, stableID('gemini:apikey', ['k','','','','','pool:false\x002m\0']));
 
   const configuredView = run(`credentialView({id:'c',source:'ai_providers',provider:'claude',provider_name:'DeepSeek',name:'synthe…-key',base_url:'https://api.example.test/anthropic'}, false)`);
   assert(configuredView.includes('<span class="name">api.example.test/anthropic</span>'));
@@ -402,7 +407,7 @@ const stableID = (kind, parts) => kind + ':' + crypto.createHash('sha256').updat
   element('app').hidden = true;
   await run(`setCredentialField('off', 'use_siwc', true)`);
   assert.equal(run(`credentials[1].use_siwc`), true);
-  assert.deepEqual(plain(run(`switchWrites[0]`)), {path:'/v0/management/auth-files/fields',method:'PATCH',body:{name:'off',use_siwc:true}});
+  assert.deepEqual(plain(run(`switchWrites[0]`)), {path:'/v8/management/credentials/fields',method:'PATCH',body:{name:'off',use_siwc:true}});
   run(`api = async () => { throw new Error('Save failed'); }`);
   await run(`setCredentialField('off', 'use_siwc', false)`);
   assert.equal(run(`credentials[1].use_siwc`), true, 'a failed switch must retain the persisted value');
@@ -415,7 +420,7 @@ const stableID = (kind, parts) => kind + ':' + crypto.createHash('sha256').updat
   run(`render = savedRender; credentials = priorCredentials`);
   filter({type:'all',plan:'all'});
 
-  for (const malformed of [[], {'codex-api-key': [null]}, {'openai-compatibility': [{'api-key-entries': [null]}]}]) {
+  for (const malformed of [[], {'api-keys': []}, {'api-keys': {codex: [null]}}, {'api-keys': {'openai-compatibility': [{keys: [null]}]}}]) {
     await assert.rejects(run(`configuredCredentials(${JSON.stringify(malformed)})`), /CPA 凭证配置格式无效/);
   }
 
@@ -469,7 +474,7 @@ const stableID = (kind, parts) => kind + ':' + crypto.createHash('sha256').updat
   assert.equal(run(`lookupCalls`), 6, 'memory cache should work when storage is blocked');
 
   run(`resetCatalogCache(); api = async path => {
-    if (path.endsWith('/config/api-keys')) throw Object.assign(new Error('Not found'), {status:404});
+    if (path === '/v8/management/config') return {};
     if (path.endsWith('/v1/models')) return {data:[{id:'alias'}]};
     return {};
   }`);
@@ -478,7 +483,7 @@ const stableID = (kind, parts) => kind + ':' + crypto.createHash('sha256').updat
 
   run(`catalogRefreshedAt = 0; let configVersion = 1, modelVersion = 'alias', configCalls = 0, modelCalls = 0;
     api = async path => {
-      if (path.endsWith('/config')) { configCalls++; return {version:configVersion,'api-keys':['synthetic-client-key']}; }
+      if (path === '/v8/management/config') { configCalls++; return {version:configVersion,access:{'api-keys':['synthetic-client-key']}}; }
       if (path.endsWith('/sync')) return {synced:0};
       if (path.endsWith('/v1/models')) { modelCalls++; return {data:[{id:modelVersion},{id:'hidden-image'}]}; }
       return {models:[{id:modelVersion}]};
@@ -537,7 +542,7 @@ const stableID = (kind, parts) => kind + ':' + crypto.createHash('sha256').updat
     const modelsWaiting = new Promise(resolve => {modelsStarted=resolve});
     const syncWaiting = new Promise(resolve => {syncStarted=resolve});
     api = async path => {
-      if (path.endsWith('/config') || path.endsWith('/config/api-keys')) return {};
+      if (path === '/v8/management/config') return {};
       if (path.endsWith('/v1/models')) return new Promise(resolve => {finishModels=resolve; modelsStarted();});
       if (path.endsWith('/sync')) return new Promise(resolve => {finishSync=resolve; syncStarted();});
       throw new Error('Unexpected endpoint');
@@ -592,7 +597,7 @@ const stableID = (kind, parts) => kind + ':' + crypto.createHash('sha256').updat
     }`);
   element('app').hidden = false;
   await run(`setCredentialField('valid-state', 'disabled', true)`);
-  assert.deepEqual(plain(run(`statusCalls`)), [['/v0/management/auth-files/status','PATCH',{name:'valid-state',disabled:true}]]);
+  assert.deepEqual(plain(run(`statusCalls`)), [['/v8/management/credentials/status','PATCH',{name:'valid-state',disabled:true}]]);
   assert.equal(run(`credentials[0].disabled`), true);
   await run(`setCredentialField('valid-state', 'disabled', false)`);
   assert.equal(run(`credentials[0].disabled`), true, 'a rejected change must reload the CPA state');

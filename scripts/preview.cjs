@@ -171,14 +171,13 @@ const server = http.createServer(async (req, res) => {
       root(url.searchParams.get("theme") === "light" ? "light" : "dark"),
     );
   }
-  if (url.pathname === "/v0/management/config")
-    return send(res, { "api-keys": ["synthetic-preview-client"] });
-  if (url.pathname === "/v8/management/config/api-keys") return send(res, {});
+  if (url.pathname === "/v8/management/config")
+    return send(res, { access: { "api-keys": ["synthetic-preview-client"] }, "api-keys": {} });
   if (url.pathname === "/v1/models")
     return send(res, { data: models.map((id) => ({ id })) });
-  if (url.pathname === "/v0/management/auth-files/models")
+  if (url.pathname === "/v8/management/credentials/models")
     return send(res, { models: models.map((id) => ({ id })) });
-  if (["/v0/management/auth-files/status", "/v0/management/auth-files/fields"].includes(url.pathname)) {
+  if (["/v8/management/credentials/status", "/v8/management/credentials/fields"].includes(url.pathname)) {
     const a = auths.find((a) => a.id === body.name);
     if (a) {
       if (typeof body.disabled === "boolean") a.disabled = body.disabled;

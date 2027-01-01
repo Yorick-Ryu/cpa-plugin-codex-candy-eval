@@ -424,7 +424,7 @@ function EvaluationApp() {
     setSwitching((s) => new Set([...s, a.id]));
     try {
       await execute(async () => {
-        await api("/v0/management/auth-files/" + (field === "disabled" ? "status" : "fields"), {
+        await api("/v8/management/credentials/" + (field === "disabled" ? "status" : "fields"), {
           method: "PATCH",
           body: { name: a.id, [field]: value },
         });

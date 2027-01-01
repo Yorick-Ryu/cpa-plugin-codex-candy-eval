@@ -63,45 +63,29 @@ function previewCredential(value) {
   return value.slice(0, 6) + "…" + value.slice(-4);
 }
 
-// CPA config identities match internal/watcher/synthesizer (including collisions).
-async function configuredCredentials(config, providerGroups) {
+// Match CPA's ExpandV8Groups, provider normalization and stable ID generation.
+async function configuredCredentials(config) {
   const record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
   if (!record(config)) throw new Error("CPA 凭证配置格式无效");
-  if (providerGroups != null && !record(providerGroups)) throw new Error("CPA 凭证分组格式无效");
+  const groups = config["api-keys"] ?? {};
+  if (!record(groups)) throw new Error("CPA 凭证配置格式无效：api-keys");
   const credentials = [], counters = new Map();
-  const text = (v) => String(v || "").trim();
-  // CPA and CPAMC disable a config API key by excluding every model.
-  const excludesAll = (entry) => Array.isArray(entry["excluded-models"]) && entry["excluded-models"].some((model) => text(model) === "*");
-  const headers = (entry) => Object.keys(entry.headers || {}).sort().map((key) => key + "\0" + entry.headers[key] + "\0").join("");
-  const entries = (field, value = config[field]) => {
-    if (value == null) return [];
+  const text = (v) => String(v ?? "").trim();
+  const entries = (field, value) => {
     if (!Array.isArray(value) || !value.every(record)) throw new Error("CPA 凭证配置格式无效：" + field);
     return value;
   };
-  // v0 lists each provider's effective keys without their v8 group names. Pair keys by CPA's
-  // normalized dedup identity, so keys CPA dropped or deduplicated cannot shift the names.
-  const identity = (entry) => {
-    const prefix = text(entry.prefix).replace(/^\/+|\/+$/g, "");
-    const headerPairs = Object.entries(entry.headers || {}).map(([key, value]) => [text(key), text(value)]).filter(([key, value]) => key && value).sort();
-    return JSON.stringify([text(entry["api-key"]), text(entry["proxy-url"]), prefix.includes("/") ? "" : prefix, headerPairs]);
-  };
-  // v8 keeps each "<family>-api-key" list as named groups under api-keys.<family>.
-  function groupKeys(field) {
-    const family = field.replace(/-api-key$/, "");
-    return entries("api-keys." + family, providerGroups?.[family]).flatMap((group) =>
-      entries(`api-keys.${family}.keys`, group.keys).map((key) => ({
-        // Keys inherit the group's fields unless they set their own.
-        identity: identity({ ...group, ...Object.fromEntries(Object.entries(key).filter(([, value]) => value !== null)) }),
-        baseURL: text(group["base-url"]),
-        name: text(group.name),
-      })));
+  const overrides = (value) => Object.fromEntries(Object.entries(value || {}).filter(([, v]) => v != null));
+  function headers(entry) {
+    const pairs = Object.entries(entry.headers || {}).map(([k, v]) => [text(k), text(v)]).filter(([k, v]) => k && v);
+    const normalized = Object.fromEntries(pairs);
+    return Object.keys(normalized).sort().map((k) => k + "\0" + normalized[k] + "\0").join("");
   }
-  function groupName(keys, entry) {
-    const id = identity(entry), baseURL = text(entry["base-url"]);
-    let index = keys.findIndex((key) => key.identity === id && key.baseURL === baseURL);
-    // CPA fills in some providers' default URL when a group has none.
-    if (index < 0) index = keys.findIndex((key) => key.identity === id && !key.baseURL);
-    return index < 0 ? "" : keys.splice(index, 1)[0].name;
+  function poolID(group, key) {
+    const defaults = group["connection-pool"], override = key?.["connection-pool"];
+    if (!defaults && !override) return "";
+    const pool = { ...defaults, ...overrides(override) };
+    return "pool:" + [pool.enabled, text(pool["idle-conn-timeout"]), pool["max-idle-conns-per-host"]].join("\0");
   }
   async function add(kind, parts, provider, disabled, apiKey, baseURL, providerName, priority) {
     const digest = await sha256Hex(kind + parts.map((part) => "\0" + text(part)).join(""));
@@ -110,28 +94,47 @@ async function configuredCredentials(config, providerGroups) {
     const id = collision ? base + "-" + collision : base;
     credentials.push({ id, provider, name: previewCredential(apiKey) || provider + " · " + id.slice(kind.length + 1), base_url: text(baseURL), provider_name: text(providerName), disabled, priority: priority ?? 0 });
   }
-  for (const [field, provider] of [
-    ["gemini-api-key", "gemini"], ["interactions-api-key", "gemini-interactions"],
-    ["claude-api-key", "claude"], ["codex-api-key", "codex"], ["xai-api-key", "xai"], ["meta-api-key", "meta"],
-  ]) {
-    const groups = groupKeys(field);
-    for (const entry of entries(field)) {
-      if (!text(entry["api-key"]) && !text(entry["base-url"])) continue;
-      await add(provider + ":apikey", [entry["api-key"], entry["base-url"], entry["proxy-url"], entry.prefix, headers(entry)], provider, excludesAll(entry), entry["api-key"], entry["base-url"], groupName(groups, entry), entry.priority);
+  for (const family of ["gemini", "interactions", "claude", "codex", "xai", "meta", "openai-compatibility", "vertex"]) {
+    const seen = new Set();
+    for (const group of entries(family, groups[family] ?? [])) {
+      const keys = entries(family + ".keys", group.keys);
+      const base = text(group["base-url"]) || (family === "meta" ? "https://api.meta.ai/v1" : "");
+      if (family === "openai-compatibility") {
+        if (group.disabled || !base) continue;
+        const name = text(group.name).toLowerCase() || family;
+        const provider = name === family || name.startsWith("openai-compatible-") ? name : "openai-compatible-" + name;
+        for (const key of keys.length ? keys : [null]) {
+          const parts = key ? [key["api-key"], base, key["proxy-url"]] : [base];
+          const pool = poolID(group, key);
+          if (pool) parts.push(pool);
+          await add(family + ":" + name, parts, provider, false, key?.["api-key"], base, group.name, group.priority);
+        }
+        continue;
+      }
+      const provider = family === "interactions" ? "gemini-interactions" : family;
+      for (const key of keys) {
+        const entry = { ...group, ...overrides(key) };
+        const apiKey = text(key["api-key"]);
+        if (!apiKey && !base) continue;
+        if ((family === "codex" || family === "xai") && !base) continue;
+        if (family === "meta" && (!apiKey || apiKey.startsWith("dca:"))) continue;
+        if (family === "vertex" && !apiKey) continue;
+        const parts = [apiKey, base, text(entry["proxy-url"])];
+        if (family !== "vertex") {
+          const prefix = text(entry.prefix).replace(/^\/+|\/+$/g, "");
+          parts.push(prefix.includes("/") ? "" : prefix, headers(entry));
+        }
+        const pool = poolID(group, key);
+        if (pool) parts.push(pool);
+        if (["gemini", "interactions", "vertex"].includes(family)) {
+          const identity = JSON.stringify(family === "vertex" ? [apiKey, base, pool] : parts);
+          if (seen.has(identity)) continue;
+          seen.add(identity);
+        }
+        const disabled = Array.isArray(entry["excluded-models"]) && entry["excluded-models"].some((model) => text(model) === "*");
+        await add(provider + ":apikey", parts, provider, disabled, apiKey, base, group.name, entry.priority);
+      }
     }
-  }
-  for (const entry of entries("openai-compatibility")) {
-    // Disabled parents are skipped by CPA before allocating stable IDs.
-    if (entry.disabled) continue;
-    const name = text(entry.name).toLowerCase() || "openai-compatibility";
-    const provider = name === "openai-compatibility" || name.startsWith("openai-compatible-") ? name : "openai-compatible-" + name;
-    const keys = entries("api-key-entries", entry["api-key-entries"]);
-    if (!keys.length) await add("openai-compatibility:" + name, [entry["base-url"]], provider, false, "", entry["base-url"], entry.name, entry.priority);
-    for (const entryKey of keys) await add("openai-compatibility:" + name, [entryKey["api-key"], entry["base-url"], entryKey["proxy-url"]], provider, false, entryKey["api-key"], entry["base-url"], entry.name, entry.priority);
-  }
-  const vertexGroups = groupKeys("vertex-api-key");
-  for (const entry of entries("vertex-api-key")) {
-    await add("vertex:apikey", [entry["api-key"], entry["base-url"], entry["proxy-url"]], "vertex", excludesAll(entry), entry["api-key"], entry["base-url"], groupName(vertexGroups, entry), entry.priority);
   }
   return credentials;
 }

@@ -425,7 +425,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     await wait(() => assert(stat("测试中", 1)));
     await wait(() => assert(stat("可测试", 1)));
     assert(body.querySelector(".result-model").textContent.includes("CLI"));
-    assert(alpha.use_siwc && !requests.some(r => r.path.endsWith("/auth-files/fields")),
+    assert(alpha.use_siwc && !requests.some(r => r.path === "/v8/management/credentials/fields"),
       "testing audio must not toggle SIWC");
     fireEvent.click(role("checkbox", "选择 " + alpha.name));
     fireEvent.click(role("button", "清空音频检测记录"));
@@ -478,10 +478,19 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert(body.textContent.includes("订阅共享受限"));
     assert(!body.textContent.includes("supplier-a.example.test"));
     assert(role("switch", "使用 SIWC workspace-gamma@example.test").disabled);
+    const enabled = "启用 workspace-beta@example.test";
+    for (const disabled of [true, false]) {
+      await wait(() => assert(!role("switch", enabled).disabled));
+      fireEvent.click(role("switch", enabled));
+      await wait(() => assert(requests.some(r => r.method === "PATCH" &&
+        r.path === "/v8/management/credentials/status" &&
+        r.body?.name === "workspace-beta@example.test" && r.body.disabled === disabled)));
+      await wait(() => assert.equal(role("switch", enabled).getAttribute("aria-checked"), String(!disabled)));
+    }
     const betaSwitch = role("switch", "使用 SIWC workspace-beta@example.test");
     assert.equal(betaSwitch.getAttribute("aria-checked"), "false");
     fireEvent.click(betaSwitch);
-    await wait(() => assert(requests.some(r => r.path.endsWith("/auth-files/fields") && r.body?.name === "workspace-beta@example.test" && r.body?.use_siwc === true)));
+    await wait(() => assert(requests.some(r => r.path === "/v8/management/credentials/fields" && r.method === "PATCH" && r.body?.name === "workspace-beta@example.test" && r.body?.use_siwc === true)));
     await wait(() => assert.equal(role("switch", "使用 SIWC workspace-beta@example.test").getAttribute("aria-checked"), "true"));
     await wait(() => assert(role("button", "测试全部 (2)")));
     fireEvent.click(role("checkbox", "选择 workspace-beta@example.test"));
@@ -503,6 +512,10 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert(within(siwcDetail).getByText("Ciallo 未通过"));
     assert(within(siwcDetail).getByText("Ciao! 👋"));
     assert(!requests.some(r => r.path.includes("/siwc/record?")), "SIWC records are already complete in state");
+    assert(requests.some(r => r.path === "/v8/management/config"));
+    assert(requests.some(r => r.path.startsWith("/v8/management/credentials/models?name=")));
+    assert(requests.some(r => r.path === "/v1/models" && r.authorization === "Bearer synthetic-preview-client"));
+    assert(!requests.some(r => r.path.startsWith("/v0/management/") && !r.path.startsWith("/v0/management/plugins/")));
     if (hosted) {
       assert(requests.filter(r => !r.path.startsWith("/v1/models")).every(r => r.authorization === undefined), "hosted management requests use the OMC session");
       assert.equal(dom.window.localStorage.getItem("omcpa-codex-candy-eval.catalog.v1"), null, "shared session catalogs stay in memory");

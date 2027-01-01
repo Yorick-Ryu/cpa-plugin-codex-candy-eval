@@ -52,7 +52,7 @@ async function setCredentialField(id, field, value) {
   render();
   try {
     const path = field === "disabled" ? "status" : "fields";
-    await api("/v0/management/auth-files/" + path, { method: "PATCH", body: { name: id, [field]: value } });
+    await api("/v8/management/credentials/" + path, { method: "PATCH", body: { name: id, [field]: value } });
     const current = credentials.find((entry) => entry.id === id);
     if (current) current[field] = value;
     delete catalogCache.credentials[id];

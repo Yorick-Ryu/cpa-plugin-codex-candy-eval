@@ -100,23 +100,16 @@ async function refreshCatalog({ signal, force = false } = {}) {
     signal?.throwIfAborted();
     if (cache !== catalogCache) throw new Error("凭证列表已更新，请重试。");
   };
-  const [config, providerGroups] = await Promise.all([
-    api("/v0/management/config", { signal }),
-    // Group names come from v8; CPA before v8, or a config without provider keys, answers 404.
-    api("/v8/management/config/api-keys", { signal }).catch((err) => {
-      if (err.status === 404) return null;
-      throw err;
-    }),
-  ]);
-  const inventory = await configuredCredentials(config, providerGroups);
+  const config = await api("/v8/management/config", { signal });
+  const inventory = await configuredCredentials(config);
   // Detect routing and alias changes without storing the configuration or keys.
   const revision = await sha256Hex(JSON.stringify(config));
   checkCurrent();
   const [modelResult, syncResult] = await Promise.allSettled([
     (async () => {
       if (revision === cache.revision && freshCatalog(cache.models, MODEL_CATALOG_TTL)) return cache.models;
-      const keys = Array.isArray(config["api-keys"]) ? config["api-keys"] : [];
-      const data = await api("/v1/models", { apiKey: keys[0] || "", signal });
+      const keys = config.access?.["api-keys"];
+      const data = await api("/v1/models", { apiKey: Array.isArray(keys) ? keys[0] || "" : "", signal });
       return { time: Date.now(), ids: modelIDs(data.data).filter((id) => !HIDDEN_MODEL(id)) };
     })(),
     api(BASE + "/credentials/sync", { method: "POST", body: { credentials: inventory }, signal }),
@@ -142,7 +135,7 @@ async function credentialModels(id) {
   if (catalogRequests.has(id)) return catalogRequests.get(id);
   const request = (async () => {
     try {
-      const data = await api("/v0/management/auth-files/models?name=" + encodeURIComponent(id));
+      const data = await api("/v8/management/credentials/models?name=" + encodeURIComponent(id));
       const ids = modelIDs(data.models);
       if (cache !== catalogCache || signature !== credentialSignature(id)) return null;
       cache.credentials[id] = { time: Date.now(), ids, signature };
