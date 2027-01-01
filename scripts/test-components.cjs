@@ -73,6 +73,8 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
           path: String(path),
           method: options.method || "GET",
           authorization: options.headers?.Authorization,
+          generation: options.headers?.["X-CPA-Plugin-Generation"],
+          artifact: options.headers?.["X-CPA-Plugin-SHA256"],
           body: options.body && JSON.parse(options.body),
         });
         return fetch(new URL(path, origin), options);
@@ -515,7 +517,16 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert(requests.some(r => r.path === "/v8/management/config"));
     assert(requests.some(r => r.path.startsWith("/v8/management/credentials/models?name=")));
     assert(requests.some(r => r.path === "/v1/models" && r.authorization === "Bearer synthetic-preview-client"));
-    assert(!requests.some(r => r.path.startsWith("/v0/management/") && !r.path.startsWith("/v0/management/plugins/")));
+    const base = "/v8/management/plugin-routes/omcpa-codex-candy-eval/plugins/omcpa-codex-candy-eval/";
+    assert.equal(requests.filter(r => r.path === "/v8/management/plugins").length, 1);
+    assert(requests.some(r => r.path === base + "credentials/sync"));
+    assert(requests.some(r => r.path === base + "state"));
+    for (const r of requests) {
+      assert(r.path.startsWith("/v8/management/") || r.path === "/v1/models");
+      const scoped = r.path.startsWith(base);
+      assert.equal(r.generation, scoped ? "45" : undefined);
+      assert.equal(r.artifact, scoped ? "a".repeat(64) : undefined);
+    }
     if (hosted) {
       assert(requests.filter(r => !r.path.startsWith("/v1/models")).every(r => r.authorization === undefined), "hosted management requests use the OMC session");
       assert.equal(dom.window.localStorage.getItem("omcpa-codex-candy-eval.catalog.v1"), null, "shared session catalogs stay in memory");

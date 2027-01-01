@@ -185,7 +185,13 @@ const server = http.createServer(async (req, res) => {
     }
     return send(res, { status: "ok" });
   }
-  const base = "/v0/management/plugins/omcpa-codex-candy-eval";
+  const id = "omcpa-codex-candy-eval";
+  if (url.pathname === "/v8/management/plugins")
+    return send(res, { plugins: [{ id, registered: true, effective_enabled: true, runtime_generation: 45, artifact_sha256: "a".repeat(64) }] });
+  const base = `/v8/management/plugin-routes/${id}/plugins/${id}`;
+  if (!url.pathname.startsWith(base + "/")) return send(res, { error: "not_found" }, 404);
+  if (req.headers["x-cpa-plugin-generation"] !== "45") return send(res, { error: "plugin_generation_mismatch" }, 409);
+  if (req.headers["x-cpa-plugin-sha256"] !== "a".repeat(64)) return send(res, { error: "plugin_artifact_mismatch" }, 409);
   if (url.pathname === base + "/credentials/sync")
     return send(res, { ok: true });
   if (url.pathname === base + "/state")

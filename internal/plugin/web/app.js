@@ -1,5 +1,4 @@
 "use strict";
-const BASE = "/v0/management/plugins/omcpa-codex-candy-eval";
 const DEFAULT_MODEL = "gpt-6.3-astra";
 const DEFAULT_EFFORT = "low";
 const DEFAULT_EFFORTS = ["none", "low", "medium", "high", "xhigh", "max"];
@@ -18,36 +17,8 @@ let refreshing = false;
 let pending = false;
 let storageError = "";
 let clearPath = "";
-class AuthError extends Error {}
-
-async function api(path, { method = "GET", body, apiKey, signal } = {}) {
-  const timeout = AbortSignal.timeout(30000);
-  const requestKey = apiKey ?? key;
-  const init = { method, cache: "no-store", signal: signal ? AbortSignal.any([signal, timeout]) : timeout, headers: {} };
-  if (requestKey !== null) init.headers.Authorization = "Bearer " + requestKey;
-  if (body !== undefined) {
-    init.headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(body);
-  }
-  let resp, text;
-  try {
-    resp = await fetch(path, init);
-    text = await resp.text();
-  } catch (err) {
-    if (signal?.aborted) throw err;
-    throw new Error(err.name === "TimeoutError" ? "连接超时，请稍后重试。" : "无法连接 CPA，请检查网络后重试。");
-  }
-  let data = null;
-  try { data = JSON.parse(text); } catch (_) {}
-  // A 401 for a key replaced by a newer login must not sign that login out.
-  if (resp.status === 401 && apiKey === undefined && requestKey === key) throw new AuthError(requestKey === null ? "面板登录已过期，请返回面板重新登录。" : "管理密钥无效，请重新输入。");
-  if (!resp.ok) {
-    const err = data?.error;
-    throw Object.assign(new Error(String((typeof err === "string" ? err : err?.message) || text || "HTTP " + resp.status).slice(0, 500)), { status: resp.status });
-  }
-  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("服务器返回了无效数据，请稍后重试。");
-  return data;
-}
+const transport = createManagementAPI(() => key);
+let api = transport.request;
 
 function fillModels() {
   const ids = [...new Set(catalogCache.models?.ids || [])].sort(compareModels);
@@ -234,6 +205,7 @@ function startTest(test, body) {
 }
 
 function showLogin(message) {
+  transport.reset();
   stopPolling();
   if (key !== null) {
     key = "";

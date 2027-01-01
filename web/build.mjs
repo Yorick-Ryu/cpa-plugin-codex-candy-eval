@@ -18,8 +18,7 @@ const legacy = {
       loader: "js",
       resolveDir: dir,
       contents: `
-    import {api, AuthError, HOST_SESSION} from '${path.join(dir, "src/api.ts")}';
-    const BASE='/v0/management/plugins/omcpa-codex-candy-eval';
+    import {api, AuthError, HOST_SESSION, BASE} from '${path.join(dir, "src/api.ts")}';
     const HIDDEN_MODEL = id => id.toLowerCase().includes('image');
     let key='', credentials=[];
     const stored = name => {try{return JSON.parse(localStorage.getItem(name))}catch{return null}};

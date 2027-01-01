@@ -44,7 +44,7 @@ const context = vm.createContext({
     setItem(key, value) { if (storageBlocked) throw new Error('Storage unavailable'); storageWrites++; browserStorage.set(key, value); },
   },
 });
-let source = ['vendor/markdown-it.min.js', 'vendor/markdown-it-cjk-friendly.min.js', 'vendor/texmath.js', 'vendor/temml.min.js', 'storage.js', 'host.js', 'providers.js', 'credentials.js', 'catalog.js', 'components.js', 'candy.js', 'siwc.js', 'fingerprint.js', 'audio.js', 'pelican.js', 'app.js']
+let source = ['vendor/markdown-it.min.js', 'vendor/markdown-it-cjk-friendly.min.js', 'vendor/texmath.js', 'vendor/temml.min.js', 'storage.js', 'host.js', 'providers.js', 'credentials.js', 'catalog.js', 'components.js', 'candy.js', 'siwc.js', 'fingerprint.js', 'audio.js', 'pelican.js', 'transport.js', 'app.js']
   .map(file => webFile(file).split('// Events and initialization.')[0]).join('\n');
 source = source.replace('/*PELICAN_VARIANTS*/[]', JSON.stringify([{id:'original',label:'原版',prompt:'p'},{id:'all-in-one',label:'多合一版',prompt:'q'}]));
 vm.runInContext(source, context);
@@ -58,7 +58,7 @@ const stableID = (kind, parts) => kind + ':' + crypto.createHash('sha256').updat
   let finishAPI;
   context.fetch = () => new Promise(resolve => { finishAPI = resolve; });
   run(`key='old-login'`);
-  const previousLogin = run(`api('/test')`);
+  const previousLogin = run(`api('/v8/management/config')`);
   run(`key='new-login'`);
   finishAPI({status:401,ok:false,text:async () => '{"error":"Expired login"}'});
   await assert.rejects(previousLogin, error => !(error instanceof run(`AuthError`)) && error.status === 401, 'a stale key must not sign out a newer login');
@@ -100,11 +100,20 @@ const stableID = (kind, parts) => kind + ':' + crypto.createHash('sha256').updat
   context.sessionStorage = { getItem: () => 'stale-plugin-key' };
   assert.equal(run(`key = initialKey()`), null, 'OMC uses its session even when saved CPA logins exist');
   const requests = [];
-  context.fetch = async (url, init) => { requests.push({url, ...init}); return {ok:true, status:200, text:async () => '{}'}; };
+  context.fetch = async (url, init) => {
+    requests.push({url, ...init});
+    const data = url === '/v8/management/plugins'
+      ? {plugins:[{id:'omcpa-codex-candy-eval', registered:true, effective_enabled:true, runtime_generation:123}]}
+      : {};
+    return {ok:true,status:200,text:async () => JSON.stringify(data)};
+  };
   await run(`api(BASE + '/state')`);
   await run(`api('/v1/models', {apiKey:'client-key'})`);
   assert.equal(requests[0].headers.Authorization, undefined, 'OMC management requests must not send an explicit key');
-  assert.equal(requests[1].headers.Authorization, 'Bearer client-key', 'model discovery still uses the client key');
+  assert.equal(requests[0].url, '/v8/management/plugins');
+  assert.equal(requests[1].url, '/v8/management/plugin-routes/omcpa-codex-candy-eval/plugins/omcpa-codex-candy-eval/state');
+  assert.deepEqual(plain(requests[1].headers), {'X-CPA-Plugin-Generation':'123'});
+  assert.equal(requests[2].headers.Authorization, 'Bearer client-key', 'model discovery still uses the client key');
   const writesBeforeSession = storageWrites;
   await run(`openCatalogCache(key)`);
   run(`saveCatalogCache()`);

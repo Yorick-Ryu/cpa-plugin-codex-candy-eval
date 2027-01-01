@@ -125,7 +125,7 @@ globalThis.fetch = () =>
     resolve = done;
   });
 setSessionKey("synthetic-old");
-const stale = api("/fixture");
+const stale = api("/v8/management/config");
 setSessionKey("synthetic-new");
 resolve({ status: 401, ok: false, text: async () => '{"error":"expired"}' });
 await assert.rejects(
@@ -137,7 +137,7 @@ globalThis.fetch = async () => ({
   ok: false,
   text: async () => '{"error":"expired"}',
 });
-await assert.rejects(api("/fixture"), (e) => e instanceof AuthError);
+await assert.rejects(api("/v8/management/config"), (e) => e instanceof AuthError);
 globalThis.fetch = originalFetch;
 console.log(
   "React contracts passed: validated state, availability, verdicts, provider grouping, stale authentication.",
@@ -211,12 +211,12 @@ assert.equal(initialKey(), apiModule.exports.HOST_SESSION);
 let hostHeaders;
 setSessionKey(initialKey());
 globalThis.fetch = async (_url, options) => {hostHeaders = options.headers; return {ok:true,status:200,text:async()=>"{}"};};
-await api("/fixture");
+await api("/v8/management/config");
 assert.equal(hostHeaders.Authorization,undefined);
-await api("/fixture", {apiKey:"synthetic-client"});
+await api("/v1/models", {apiKey:"synthetic-client"});
 assert.equal(hostHeaders.Authorization,"Bearer synthetic-client");
 globalThis.fetch = async () => ({ok:false,status:401,text:async()=>"{}"});
-await assert.rejects(api("/fixture"), /面板登录已过期/);
+await assert.rejects(api("/v8/management/config"), /面板登录已过期/);
 globalThis.fetch = originalFetch;
 console.log("SIWC contracts and OMC session authentication passed.");
 
@@ -226,3 +226,82 @@ for (const cancelling of [false, true]) {
   assert.equal(module.exports.progress(row, "ciallo").phase, cancelling ? "cancelling" : "queued");
 }
 assert.equal(verdict({method: "ciallo", status: "skipped", error: "CLI 排队超时"}, "ciallo").tone, "neutral");
+
+// Only scoped v8 routes may reach the plugin. Never replay a write after hot reload.
+const pluginId = "omcpa-codex-candy-eval";
+const base = `/v8/management/plugin-routes/${pluginId}/plugins/${pluginId}`;
+assert.equal(apiModule.exports.BASE, base);
+const listing = "/v8/management/plugins";
+const plugin = { id: pluginId, registered: true, effective_enabled: true, runtime_generation: 23, artifact_sha256: "b".repeat(64) };
+const reply = (status, data) => ({ status, ok: status === 200, text: async () => JSON.stringify(data) });
+const calls = [];
+let manifest = plugin;
+let conflict;
+globalThis.fetch = async (path, init) => {
+  calls.push({ path, ...init });
+  if (path === listing) return reply(200, { plugins: [{id:"another"}, manifest] });
+  return conflict ? reply(409, {error: conflict}) : reply(200, {ok: true});
+};
+setSessionKey("synthetic-cpa");
+await assert.rejects(api(`/v0/management/plugins/${pluginId}/state`), /不支持的管理接口/);
+assert.equal(calls.length, 0);
+await Promise.all([api(base + "/state"), api(base + "/candy/record?id=test")]);
+assert.deepEqual(calls.map(r => r.path), [listing, base + "/state", base + "/candy/record?id=test"]);
+assert.deepEqual(calls[0].headers, {Authorization:"Bearer synthetic-cpa"});
+for (const request of calls.slice(1)) {
+  assert.deepEqual(request.headers, {
+    Authorization:"Bearer synthetic-cpa",
+    "X-CPA-Plugin-Generation":"23",
+    "X-CPA-Plugin-SHA256":plugin.artifact_sha256,
+  });
+}
+for (const method of ["POST","DELETE"]) {
+  calls.length = 0;
+  conflict = method === "POST" ? "plugin_generation_mismatch" : "plugin_artifact_mismatch";
+  await assert.rejects(api(base + "/records", {method}), e => e.status === 409 && e.code === conflict);
+  assert.deepEqual(calls.map(r => r.method), [method]);
+  conflict = undefined;
+  await api(base + "/state");
+  assert.deepEqual(calls.slice(1).map(r => r.path), [listing, base + "/state"]);
+}
+calls.length = 0;
+conflict = "plugin_generation_mismatch";
+await assert.rejects(api(base + "/state"), e => e.status === 409);
+assert.deepEqual(calls.map(r => r.path), [base + "/state", listing, base + "/state"]);
+calls.length = 0;
+conflict = "unrelated_conflict";
+await assert.rejects(api(base + "/state"), e => e.status === 409);
+assert.deepEqual(calls.map(r => r.path), [listing, base + "/state"]);
+calls.length = 0;
+globalThis.fetch = async (path, init) => {
+  calls.push({path, ...init});
+  if (path === listing) return reply(200, {plugins:[{...plugin, runtime_generation:"24", artifact_sha256:undefined}]});
+  return init.headers["X-CPA-Plugin-Generation"] === "24" ? reply(200, {ok:true}) : reply(409, {error:"plugin_artifact_mismatch"});
+};
+await api(base + "/state");
+assert.deepEqual(calls.map(r => r.path), [base + "/state", listing, base + "/state"]);
+assert.equal(calls[2].headers["X-CPA-Plugin-SHA256"], undefined);
+setSessionKey(apiModule.exports.HOST_SESSION);
+for (const change of [
+  {registered:false}, {effective_enabled:false}, {fused:true}, {runtime_generation:0},
+  {runtime_generation:Number.MAX_SAFE_INTEGER + 1}, {runtime_generation:"18446744073709551616"},
+  {artifact_sha256:"bad"},
+]) {
+  calls.length = 0;
+  globalThis.fetch = async (path, init) => {
+    calls.push({path, ...init});
+    return reply(200, {plugins:[{...plugin,...change}]});
+  };
+  await assert.rejects(api(base + "/state"), /插件/);
+  assert.deepEqual(calls.map(r => r.path), [listing]);
+  assert.equal(calls[0].headers.Authorization, undefined);
+}
+globalThis.fetch = async () => reply(401, {});
+await assert.rejects(api(base + "/state"), e => e instanceof AuthError);
+globalThis.fetch = () => new Promise(done => { resolve = done; });
+const pendingWrite = api(base + "/cancel", {method:"POST"});
+setSessionKey("new-login");
+resolve(reply(200, {plugins:[plugin]}));
+await assert.rejects(pendingWrite, /登录状态已更新/);
+globalThis.fetch = originalFetch;
+console.log("Scoped v8 discovery, authentication, generation checks and retry policies passed.");
