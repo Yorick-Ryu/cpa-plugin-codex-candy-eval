@@ -8,7 +8,7 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(dir, "..");
 const old = path.join(root, "internal/plugin/web");
 const legacy = {
-  name: "legacy-identity-and-catalog",
+  name: "credential-display",
   setup(b) {
     b.onResolve({ filter: /^legacy$/ }, () => ({
       path: "legacy",
@@ -18,14 +18,8 @@ const legacy = {
       loader: "js",
       resolveDir: dir,
       contents: `
-    import {api, AuthError, HOST_SESSION, BASE} from '${path.join(dir, "src/api.ts")}';
-    const HIDDEN_MODEL = id => id.toLowerCase().includes('image');
-    let key='', credentials=[];
-    const stored = name => {try{return JSON.parse(localStorage.getItem(name))}catch{return null}};
-    const store = (name,value) => {try{localStorage.setItem(name,JSON.stringify(value))}catch{}};
-    ${["providers.js", "components.js", "catalog.js"].map((x) => readFileSync(path.join(old, x), "utf8")).join("\n")}
-    const configure=(next,auths)=>{key=next===HOST_SESSION?null:next;if(auths){credentials=auths;pruneCredentialCatalog()}};
-    export {configure,openCatalogCache,refreshCatalog,resetCatalogCache,pruneCredentialCatalog,modelCatalog,catalogCache,credentialPlan,planRank,unavailableReason};
+    ${readFileSync(path.join(old, "components.js"), "utf8")}
+    export {credentialPlan,planRank,unavailableReason};
   `,
     }));
   },

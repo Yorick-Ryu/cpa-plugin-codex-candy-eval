@@ -154,6 +154,9 @@ func TestCLIExecutable(t *testing.T) {
 	var lock sync.Mutex
 	calls := map[string]int{}
 	hostCall = streamHost(func(method string, payload any) (json.RawMessage, error) {
+		if method == "host.auth.models" {
+			return json.RawMessage(`{"credentials":[]}`), nil
+		}
 		if method == "host.auth.list" {
 			return json.RawMessage(`{"files":[{"id":"a","provider":"codex"},{"id":"b","provider":"codex"},{"id":"c","provider":"other"},{"id":"d","provider":"codex","disabled":true}]}`), nil
 		}
@@ -290,6 +293,9 @@ func TestCLIExtendedEvaluations(t *testing.T) {
 	const instruction = "Return only numbers.\nDo not use tools."
 	var calls atomic.Int32
 	hostCall = streamHost(func(method string, payload any) (json.RawMessage, error) {
+		if method == "host.auth.models" {
+			return json.RawMessage(`{"credentials":[]}`), nil
+		}
 		if method == "host.auth.list" {
 			return json.RawMessage(`{"files":[{"id":"a","provider":"codex"},{"id":"b","provider":"other"}]}`), nil
 		}

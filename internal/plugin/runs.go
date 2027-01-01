@@ -21,18 +21,18 @@ type progress struct {
 	cancel     context.CancelFunc
 }
 
-// running maps credential IDs to the test they run, guarded by mu.
-var running = map[string]*progress{}
+// running and updating track active operations per credential ID, guarded by mu.
+var (
+	running  = map[string]*progress{}
+	updating = map[string]bool{}
+)
 
-// runRequest selects the credentials a test runs on and its model. ModelCatalog lists the models of the
-// credentials whose model list the page could read.
 type runRequest struct {
-	Runner        string              `json:"runner,omitempty"`
-	CredentialIDs []string            `json:"credential_ids"`
-	All           bool                `json:"all"`
-	Model         string              `json:"model"`
-	ModelCatalog  map[string][]string `json:"model_catalog,omitempty"`
-	binary        string              // Resolved by startRuns, never supplied by the client.
+	Runner        string   `json:"runner,omitempty"`
+	CredentialIDs []string `json:"credential_ids"`
+	All           bool     `json:"all"`
+	Model         string   `json:"model"`
+	binary        string   // Resolved by startRuns, never supplied by the client.
 }
 
 func (req runRequest) skippedRecord() record {
@@ -83,6 +83,7 @@ func startCredentialRuns(test string, req runRequest, auths []credential, total 
 	if len(auths) == 0 {
 		return jsonError(http.StatusBadRequest, "没有可测试的已启用凭证")
 	}
+	catalog, _ := credentialModelCatalog()
 	mu.Lock()
 	defer mu.Unlock()
 	if runCtx.Err() != nil {
@@ -90,11 +91,11 @@ func startCredentialRuns(test string, req runRequest, auths []credential, total 
 	}
 	summary := runSummary{}
 	for _, auth := range auths {
-		if running[auth.ID] != nil {
+		if running[auth.ID] != nil || updating[auth.ID] {
 			summary.Busy++
 			continue
 		}
-		if known, supported := credentialSupportsModel(req.ModelCatalog, auth.ID, req.Model); known && !supported {
+		if known, supported := credentialSupportsModel(catalog, auth.ID, req.Model); known && !supported {
 			skip(auth.ID)
 			summary.Skipped++
 			continue

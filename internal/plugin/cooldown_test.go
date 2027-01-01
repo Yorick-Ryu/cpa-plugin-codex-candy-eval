@@ -32,6 +32,9 @@ func TestHostCooldownResultsAcrossTests(t *testing.T) {
 	setupTest(t)
 	calls := 0
 	hostCall = func(method string, _ any) (json.RawMessage, error) {
+		if method == "host.auth.models" {
+			return json.RawMessage(`{"credentials":[]}`), nil
+		}
 		if method == "host.auth.list" {
 			return json.RawMessage(`{"files":[{"id":"a","provider":"codex"}]}`), nil
 		}

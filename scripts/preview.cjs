@@ -72,7 +72,7 @@ const auths = [
   ],
   ["workspace-delta@example.test", "pro", []],
 ].map(([id, plan_type, results], i) => ({
-  id,
+  id: (i === 3 ? "nested/" : "") + id + ".json",
   name: id,
   source: "auth_files",
   provider: "codex",
@@ -171,20 +171,6 @@ const server = http.createServer(async (req, res) => {
       root(url.searchParams.get("theme") === "light" ? "light" : "dark"),
     );
   }
-  if (url.pathname === "/v8/management/config")
-    return send(res, { access: { "api-keys": ["synthetic-preview-client"] }, "api-keys": {} });
-  if (url.pathname === "/v1/models")
-    return send(res, { data: models.map((id) => ({ id })) });
-  if (url.pathname === "/v8/management/credentials/models")
-    return send(res, { models: models.map((id) => ({ id })) });
-  if (["/v8/management/credentials/status", "/v8/management/credentials/fields"].includes(url.pathname)) {
-    const a = auths.find((a) => a.id === body.name);
-    if (a) {
-      if (typeof body.disabled === "boolean") a.disabled = body.disabled;
-      if (typeof body.use_siwc === "boolean") a.use_siwc = body.use_siwc;
-    }
-    return send(res, { status: "ok" });
-  }
   const id = "omcpa-codex-candy-eval";
   if (url.pathname === "/v8/management/plugins")
     return send(res, { plugins: [{ id, registered: true, effective_enabled: true, runtime_generation: 45, artifact_sha256: "a".repeat(64) }] });
@@ -192,10 +178,16 @@ const server = http.createServer(async (req, res) => {
   if (!url.pathname.startsWith(base + "/")) return send(res, { error: "not_found" }, 404);
   if (req.headers["x-cpa-plugin-generation"] !== "45") return send(res, { error: "plugin_generation_mismatch" }, 409);
   if (req.headers["x-cpa-plugin-sha256"] !== "a".repeat(64)) return send(res, { error: "plugin_artifact_mismatch" }, 409);
-  if (url.pathname === base + "/credentials/sync")
-    return send(res, { ok: true });
+  if (url.pathname === base + "/credentials" && req.method === "PATCH") {
+    const a = auths.find((a) => a.id === body.id);
+    if (!a || a.source !== "auth_files") return send(res, { error: "invalid_credential" }, 400);
+    if (typeof body.disabled === "boolean") a.disabled = body.disabled;
+    if (typeof body.use_siwc === "boolean") a.use_siwc = body.use_siwc;
+    return send(res, { status: "ok" });
+  }
   if (url.pathname === base + "/state")
     return send(res, {
+      models, catalog_error: "",
       cli_available: true,
       cli_limits: { concurrency: 4, queue_seconds: 180, turn_seconds: 60, challenge_seconds: 180, pelican_seconds: 600 },
       credentials: auths.map((a) => ({

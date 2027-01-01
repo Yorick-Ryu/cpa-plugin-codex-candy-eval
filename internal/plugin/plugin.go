@@ -14,7 +14,7 @@ import (
 
 const (
 	pluginID      = "omcpa-codex-candy-eval"
-	pluginVersion = "0.4.10-omc.7"
+	pluginVersion = "0.4.11-omc.1"
 	ABIVersion    = 1
 	// rpcSchemaVersion is the version of CPA's plugin RPC contract, not of the state file.
 	rpcSchemaVersion = 6
@@ -130,8 +130,8 @@ var routes = func() []route {
 		return func(managementRequest) managementResponse { return clearRecordsResponse(test) }
 	}
 	return []route{
-		{http.MethodPost, "/credentials/sync", "Sync configured credential identities", withBody(syncCredentialsResponse)},
-		{http.MethodGet, "/state", "View credentials with their test records", func(managementRequest) managementResponse { return stateResponse() }},
+		{http.MethodPatch, "/credentials", "Update authentication file fields", withBody(updateCredentialResponse)},
+		{http.MethodGet, "/state", "View credentials, models and test records", func(managementRequest) managementResponse { return stateResponse() }},
 		{http.MethodPost, "/cancel", "Stop the tests running on credentials", withBody(cancelResponse)},
 		{http.MethodDelete, "/records", "Clear the records of every test", clearRecords("all")},
 		{http.MethodPost, "/candy/run", "Run the candy test on credentials", withBody(candyRunResponse)},
@@ -210,6 +210,7 @@ func stateResponse() managementResponse {
 			auths[i] = enrichCodexCredential(auths[i])
 		}
 	}
+	models, catalogError := publishedModels(auths)
 	mu.Lock()
 	defer mu.Unlock()
 	views := make([]credentialView, len(auths))
@@ -228,6 +229,7 @@ func stateResponse() managementResponse {
 		}
 	}
 	return jsonResponse(http.StatusOK, map[string]any{
+		"models": models, "catalog_error": catalogError,
 		"credentials": views, "storage_error": storageError, "cli_available": cliAvailable,
 		"cli_limits": map[string]any{
 			"concurrency":       cap(cliPool.slots),

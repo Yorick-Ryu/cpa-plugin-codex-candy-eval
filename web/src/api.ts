@@ -1,4 +1,4 @@
-import { BASE, AuthError, createManagementAPI } from "../../internal/plugin/web/transport.js";
+import { BASE, AuthError, createManagementAPI, cpampBridge, isOMCHost } from "../../internal/plugin/web/transport.js";
 export { BASE, AuthError };
 
 function panelValue(name: string): any {
@@ -23,9 +23,7 @@ function panelValue(name: string): any {
 }
 
 export const HOST_SESSION = "__omcpa_host_session__";
-export const hostSession = () => {
-  try { return new URL(location.href).pathname.includes("/api/v1/plugin-host/"); } catch { return false; }
-};
+export const hostSession = () => isOMCHost() || !!cpampBridge();
 export const KEY_STORE = "omcpa-codex-candy-eval.key";
 let sessionKey = "";
 const transport = createManagementAPI(() => sessionKey === HOST_SESSION ? null : sessionKey);

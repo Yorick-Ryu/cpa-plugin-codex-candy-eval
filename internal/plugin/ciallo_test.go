@@ -72,6 +72,9 @@ func TestCialloHistoryMigration(t *testing.T) {
 func TestCialloRunsThroughNewEndpoint(t *testing.T) {
 	setupTest(t)
 	hostCall = streamHost(func(method string, payload any) (json.RawMessage, error) {
+		if method == "host.auth.models" {
+			return json.RawMessage(`{"credentials":[]}`), nil
+		}
 		if method == "host.auth.list" {
 			return json.RawMessage(`{"files":[{"id":"a","provider":"codex"}]}`), nil
 		}

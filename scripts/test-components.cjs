@@ -9,7 +9,7 @@ const { getByRole, getAllByRole, queryByRole, fireEvent, waitFor, within } =
   webRequire("@testing-library/dom");
 const hosted = process.argv.includes("--hosted");
 const { server, page, auths, detection } = require("./preview.cjs");
-auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
+auths.find((a) => a.id === "workspace-gamma@example.test.json").priority = 100;
 (async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const origin = "http://127.0.0.1:" + server.address().port;
@@ -156,11 +156,8 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     await wait(() => assert(stat("测试中", 1)));
     await wait(() => assert(stat("可测试", 1)));
     const run = requests.find((r) => r.path.endsWith("/run"));
-    assert.deepEqual(run.body.credential_ids, ["workspace-alpha@example.test"]);
-    assert.deepEqual(
-      run.body.model_catalog["workspace-alpha@example.test"],
-      ["gpt-5.6-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.3-astra"].sort(),
-    );
+    assert.deepEqual(run.body.credential_ids, ["workspace-alpha@example.test.json"]);
+    assert(!("model_catalog" in run.body), "the host resolves the available models");
     assert.equal(run.body.model, "gpt-6.1-sol", "keep the saved model");
     assert.equal(run.body.runner, "builtin");
     assert.equal(run.body.runs, 1);
@@ -253,6 +250,17 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert(!body.textContent.includes("有效回答不足三条"));
     fireEvent.click(within(role("dialog", "指纹检测详情")).getByRole("button", { name: "关闭" }));
     await wait(() => assert(!queryByRole(body, "dialog", { name: "指纹检测详情" })));
+    detection.attribution.replay = {
+      pairs: [{ a: 1, b: 2, edits: 0 }],
+      references: [{ sample: 1, model: "claude-sonnet-5.6", edits: 1 }],
+    };
+    fireEvent.click(role("button", "查看详情"));
+    await wait(() => assert(body.textContent.includes("挑战 1 与挑战 2 完全一致")));
+    assert(body.textContent.includes("参考序列 claude-sonnet-5.6 仅差 1 处"));
+    assert(body.textContent.includes("不计算归因概率"));
+    fireEvent.click(within(role("dialog", "指纹检测详情")).getByRole("button", { name: "关闭" }));
+    await wait(() => assert(!queryByRole(body, "dialog", { name: "指纹检测详情" })));
+    delete detection.attribution.replay;
     detection.attribution.decision = "not_model";
     fireEvent.click(role("button", "查看详情"));
     await wait(() => assert(body.textContent.includes("因此未生成排名")));
@@ -272,7 +280,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     await wait(() => assert(role("button", "放大查看鹈鹕动画")));
     await wait(() => assert(body.querySelector('iframe[title="鹈鹕动画预览"]')));
     const preview = new URL(requests.find(r => r.path.includes("/pelican/record?")).path, origin);
-    assert.equal(preview.searchParams.get("credential_id"), "workspace-alpha@example.test");
+    assert.equal(preview.searchParams.get("credential_id"), "workspace-alpha@example.test.json");
     assert.equal(preview.searchParams.get("id"), "pl-demo");
     assert(role("combobox", "请求方式").textContent.includes("CLI"));
     assert(body.textContent.includes("每轮限时 600 秒"));
@@ -367,7 +375,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     fireEvent.click(role("tab", "音频检测"));
     await wait(() => assert(role("tabpanel", "音频检测")));
     assert(role("combobox", "请求方式").textContent.includes("CLI"));
-    const alpha = auths.find(a => a.id === "workspace-alpha@example.test");
+    const alpha = auths.find(a => a.id === "workspace-alpha@example.test.json");
     assert(alpha.use_siwc);
     assert(!role("button", "测试").disabled);
     assert(!role("button", "测试全部 (1)").disabled);
@@ -412,7 +420,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     fireEvent.input(search, { target: { value: "beta" } });
     await wait(() => assert(!role("button", "测试全部 (1)").disabled));
     fireEvent.click(role("button", "测试全部 (1)"));
-    await wait(() => assert(requests.some(r => r.path.endsWith("/audio/run") && r.body.runner === "codex_cli" && r.body.credential_ids[0] === "workspace-beta@example.test")));
+    await wait(() => assert(requests.some(r => r.path.endsWith("/audio/run") && r.body.runner === "codex_cli" && r.body.credential_ids[0] === "workspace-beta@example.test.json")));
     await wait(() => assert(stat("测试中", 1)));
     await wait(() => assert(stat("可测试", 1)));
     assert(body.querySelector(".result-model").textContent.includes("CLI"));
@@ -427,7 +435,7 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     await wait(() => assert(stat("测试中", 1)));
     await wait(() => assert(stat("可测试", 1)));
     assert(body.querySelector(".result-model").textContent.includes("CLI"));
-    assert(alpha.use_siwc && !requests.some(r => r.path === "/v8/management/credentials/fields"),
+    assert(alpha.use_siwc && !requests.some(r => r.method === "PATCH" && typeof r.body?.use_siwc === "boolean"),
       "testing audio must not toggle SIWC");
     fireEvent.click(role("checkbox", "选择 " + alpha.name));
     fireEvent.click(role("button", "清空音频检测记录"));
@@ -480,25 +488,26 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert(body.textContent.includes("订阅共享受限"));
     assert(!body.textContent.includes("supplier-a.example.test"));
     assert(role("switch", "使用 SIWC workspace-gamma@example.test").disabled);
+    assert(role("switch", "启用 workspace-delta@example.test").disabled, "nested auth files are read-only");
     const enabled = "启用 workspace-beta@example.test";
     for (const disabled of [true, false]) {
       await wait(() => assert(!role("switch", enabled).disabled));
       fireEvent.click(role("switch", enabled));
       await wait(() => assert(requests.some(r => r.method === "PATCH" &&
-        r.path === "/v8/management/credentials/status" &&
-        r.body?.name === "workspace-beta@example.test" && r.body.disabled === disabled)));
+        r.path.endsWith("/credentials") &&
+        r.body?.id === "workspace-beta@example.test.json" && r.body.disabled === disabled)));
       await wait(() => assert.equal(role("switch", enabled).getAttribute("aria-checked"), String(!disabled)));
     }
     const betaSwitch = role("switch", "使用 SIWC workspace-beta@example.test");
     assert.equal(betaSwitch.getAttribute("aria-checked"), "false");
     fireEvent.click(betaSwitch);
-    await wait(() => assert(requests.some(r => r.path === "/v8/management/credentials/fields" && r.method === "PATCH" && r.body?.name === "workspace-beta@example.test" && r.body?.use_siwc === true)));
+    await wait(() => assert(requests.some(r => r.path.endsWith("/credentials") && r.method === "PATCH" && r.body?.id === "workspace-beta@example.test.json" && r.body?.use_siwc === true)));
     await wait(() => assert.equal(role("switch", "使用 SIWC workspace-beta@example.test").getAttribute("aria-checked"), "true"));
     await wait(() => assert(role("button", "测试全部 (2)")));
     fireEvent.click(role("checkbox", "选择 workspace-beta@example.test"));
     await wait(() => assert(role("button", "测试所选 (1)")));
     fireEvent.click(role("button", "测试所选 (1)"));
-    await wait(() => assert(requests.some(r => r.path.endsWith("/siwc/run") && r.body?.credential_ids?.[0] === "workspace-beta@example.test")));
+    await wait(() => assert(requests.some(r => r.path.endsWith("/siwc/run") && r.body?.credential_ids?.[0] === "workspace-beta@example.test.json")));
     await wait(() => assert(stat("测试中", 1)));
     await wait(() => {
       const result = within(body).getByText("SIWC 可用", {selector: ".result-cell .status-label-text"});
@@ -514,21 +523,19 @@ auths.find((a) => a.id === "workspace-gamma@example.test").priority = 100;
     assert(within(siwcDetail).getByText("Ciallo 未通过"));
     assert(within(siwcDetail).getByText("Ciao! 👋"));
     assert(!requests.some(r => r.path.includes("/siwc/record?")), "SIWC records are already complete in state");
-    assert(requests.some(r => r.path === "/v8/management/config"));
-    assert(requests.some(r => r.path.startsWith("/v8/management/credentials/models?name=")));
-    assert(requests.some(r => r.path === "/v1/models" && r.authorization === "Bearer synthetic-preview-client"));
     const base = "/v8/management/plugin-routes/omcpa-codex-candy-eval/plugins/omcpa-codex-candy-eval/";
     assert.equal(requests.filter(r => r.path === "/v8/management/plugins").length, 1);
-    assert(requests.some(r => r.path === base + "credentials/sync"));
+    assert(!requests.some(r => r.path === base + "credentials/sync"));
+    assert(requests.some(r => r.path === base + "credentials" && r.method === "PATCH"));
     assert(requests.some(r => r.path === base + "state"));
     for (const r of requests) {
-      assert(r.path.startsWith("/v8/management/") || r.path === "/v1/models");
+      assert(r.path.startsWith(base) || r.path === "/v8/management/plugins");
       const scoped = r.path.startsWith(base);
       assert.equal(r.generation, scoped ? "45" : undefined);
       assert.equal(r.artifact, scoped ? "a".repeat(64) : undefined);
     }
     if (hosted) {
-      assert(requests.filter(r => !r.path.startsWith("/v1/models")).every(r => r.authorization === undefined), "hosted management requests use the OMC session");
+      assert(requests.every(r => r.authorization === undefined), "hosted management requests use the OMC session");
       assert.equal(dom.window.localStorage.getItem("omcpa-codex-candy-eval.catalog.v1"), null, "shared session catalogs stay in memory");
     }
     assert.deepEqual(errors, []);

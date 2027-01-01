@@ -1,5 +1,21 @@
 "use strict";
 
+const KEY_STORE = "omcpa-codex-candy-eval.key";
+const VIEW_STORE = "omcpa-codex-candy-eval.view.v1.";
+
+function preference(name, fallback) {
+  try {
+    const value = JSON.parse(localStorage.getItem(VIEW_STORE + name));
+    return value !== null && typeof value === typeof fallback ? value : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function savePreference(name, value) {
+  try { localStorage.setItem(VIEW_STORE + name, JSON.stringify(value)); } catch (_) {}
+}
+
 // CPAMC and CPAMP share the v2 prefix but use different host-based keys.
 function panelValue(name) {
   try {
@@ -22,10 +38,9 @@ function panelValue(name) {
   return null;
 }
 
-// null uses the host session; an empty string requires a management key.
+// null uses the host session or bridge; an empty string requires a management key.
 function initialKey() {
-  // OMC projects location.pathname onto CPA paths; href keeps the host mount.
-  if (new URL(location.href).pathname.includes("/api/v1/plugin-host/")) return null;
+  if (cpampBridge() || isOMCHost()) return null;
   const saved = panelValue("cli-proxy-auth")?.state?.managementKey;
   if (typeof saved === "string" && saved.trim()) return saved.trim();
   try { return sessionStorage.getItem(KEY_STORE) || ""; } catch (_) { return ""; }

@@ -58,12 +58,6 @@ import {
   AuthError,
 } from "./api";
 import {
-  configure,
-  openCatalogCache,
-  refreshCatalog,
-  resetCatalogCache,
-  modelCatalog,
-  catalogCache,
   credentialPlan,
   planRank,
   unavailableReason,
@@ -139,6 +133,13 @@ const icons = {
 const promptText = (id: string) =>
   (document.getElementById(id) as HTMLTemplateElement)?.content.textContent ||
   "";
+function switchBlocker(a: Credential, siwc = false) {
+  if (a.source !== "auth_files") return "请在 CPA 中管理此凭证";
+  if (!/^[^/\\]+\.json$/i.test(a.id)) return "仅支持修改认证目录根层的 JSON 文件，请在 CPA 中管理此凭证";
+  if (siwc && !a.siwc_bound) return "请先在 CPA 的 OAuth 登录中绑定 SIWC";
+  return busy(a) ? "测试进行中" : "";
+}
+
 function EvaluationApp() {
   const message = toast;
   const [auth, setAuth] = useState(initialKey);
@@ -235,8 +236,6 @@ function EvaluationApp() {
     clearTimeout(timer.current);
     activeAuth.current = "";
     setSessionKey("");
-    configure("", []);
-    resetCatalogCache();
     setAuth("");
     setAuths([]);
     setModels([]);
@@ -249,7 +248,7 @@ function EvaluationApp() {
     } catch {}
   }, []);
   const load = useCallback(
-    async (force = false) => {
+    async () => {
       if (!auth) return;
       clearTimeout(timer.current);
       request.current?.abort();
@@ -257,26 +256,19 @@ function EvaluationApp() {
       request.current = controller;
       setLoading(true);
       try {
-        let catalogError = "";
-        try {
-          await refreshCatalog({ signal: controller.signal, force });
-          if (controller.signal.aborted) return;
-          setModels(catalogCache.models?.ids || []);
-        } catch (e: any) {
-          if (e instanceof AuthError) throw e;
-          if (controller.signal.aborted) return;
-          catalogError = "读取模型和凭证列表失败：" + e.message;
-        }
         const data = await api(BASE + "/state", { signal: controller.signal });
         if (controller.signal.aborted) return;
         const next = parseState(data);
-        configure(auth, next);
+        const models = data.models;
+        if (models != null && (!Array.isArray(models) || !models.every((m: unknown) => typeof m === "string")))
+          throw new Error("CPA 返回的模型列表格式无效");
+        setModels(models ?? []);
         stateRef.current = next;
         setAuths(next);
         setCliAvailable(data.cli_available === true);
         setCliLimits(data.cli_limits);
         setStorageError(data.storage_error || "");
-        setError(catalogError);
+        setError(data.catalog_error || "");
         setLoaded(true);
       } catch (e: any) {
         if (controller.signal.aborted) return;
@@ -299,18 +291,21 @@ function EvaluationApp() {
   );
   useEffect(() => {
     if (!auth) return;
-    let cancelled = false;
     setSessionKey(auth);
-    configure(auth, []);
-    void openCatalogCache(auth === HOST_SESSION ? null : auth).then(() => {
-      if (!cancelled) void load(true);
-    });
+    void load();
     return () => {
-      cancelled = true;
       request.current?.abort();
       clearTimeout(timer.current);
     };
   }, [auth, load]);
+  useEffect(() => {
+    const onBridge = (event: MessageEvent) => {
+      if (event.source === window.parent && event.data?.type === "cpamp:plugin-host-context" && hostSession())
+        setAuth(HOST_SESSION);
+    };
+    window.addEventListener("message", onBridge);
+    return () => window.removeEventListener("message", onBridge);
+  }, []);
   useEffect(() => {
     if (!models.length) return;
     const next = { ...settings };
@@ -386,14 +381,11 @@ function EvaluationApp() {
     const snapshot = { ...currentSettings };
     try {
       await execute(async () => {
-        await refreshCatalog();
-        setModels(catalogCache.models?.ids || []);
-        if (!catalogCache.models?.ids.includes(snapshot.model))
+        if (!models.includes(snapshot.model))
           throw new Error("所选模型已不在模型列表中，请重新选择。");
         const body: any = {
           credential_ids: ids,
           model: snapshot.model,
-          model_catalog: await modelCatalog(ids),
         };
         if (isReplyTest || active === "pelican") body.effort = snapshot.effort;
         if (isReplyTest) {
@@ -424,11 +416,10 @@ function EvaluationApp() {
     setSwitching((s) => new Set([...s, a.id]));
     try {
       await execute(async () => {
-        await api("/v8/management/credentials/" + (field === "disabled" ? "status" : "fields"), {
+        await api(BASE + "/credentials", {
           method: "PATCH",
-          body: { name: a.id, [field]: value },
+          body: { id: a.id, [field]: value },
         });
-        if (a.source !== "auth_files") await refreshCatalog({ force: true });
       });
     } catch {
     } finally {
@@ -546,6 +537,7 @@ function EvaluationApp() {
               <span className="secondary">
                 {s.comparison}
                 {r?.status === "partial" ? " · 部分结果" : ""}
+                {r?.attribution?.replay ? " · 检测到重复序列" : ""}
               </span>
             )}
             {r && (
@@ -727,33 +719,31 @@ function EvaluationApp() {
       : []),
     ...(active === "siwc" ? [{
       title: "使用 SIWC", key: "use_siwc", width: 110,
-      render: (_: unknown, a: Credential) => (
-        <Tooltip title={!a.siwc_bound ? "请先在 CPA 的 OAuth 登录中绑定 SIWC" : busy(a) ? "测试进行中" : ""}>
-          <Switch size="small" aria-label={`使用 SIWC ${a.name}`}
-            checked={!!a.use_siwc} disabled={!a.siwc_bound || busy(a) || pending}
-            loading={switching.has(a.id)}
-            onChange={checked => void changeCredential(a, "use_siwc", checked)} />
-        </Tooltip>
-      ),
+      render: (_: unknown, a: Credential) => {
+        const reason = switchBlocker(a, true);
+        return (
+          <Tooltip title={reason}>
+            <Switch size="small" aria-label={`使用 SIWC ${a.name}`}
+              checked={!!a.use_siwc} disabled={!!reason || pending}
+              loading={switching.has(a.id)}
+              onChange={checked => void changeCredential(a, "use_siwc", checked)} />
+          </Tooltip>
+        );
+      },
     }] : []),
     {
       title: "启用",
       key: "enabled",
       width: 75,
       render: (_: unknown, a: Credential) => {
-        const can =
-          a.source === "auth_files" || a.id.startsWith(a.provider + ":apikey:");
+        const reason = switchBlocker(a);
         return (
-          <Tooltip
-            title={
-              !can ? "请在 CPA 中启用或停用此凭证" : busy(a) ? "测试进行中" : ""
-            }
-          >
+          <Tooltip title={reason}>
             <Switch
               size="small"
               aria-label={`启用 ${a.name}`}
               checked={!a.disabled}
-              disabled={!can || busy(a) || pending}
+              disabled={!!reason || pending}
               loading={switching.has(a.id)}
               onChange={(checked) => void changeCredential(a, "disabled", !checked)}
             />
@@ -910,7 +900,7 @@ function EvaluationApp() {
   if (!auth)
     return hostSession() ? (
       <main className="login-page"><Panel title="面板登录已过期" className="login-card">
-        <p>{error || "请返回 OMCPA 重新登录后刷新插件。"}</p>
+        <p>{error || "请返回管理面板重新登录后刷新插件。"}</p>
         <Button onClick={() => location.reload()}>刷新</Button>
       </Panel></main>
     ) : (
@@ -1022,10 +1012,7 @@ function EvaluationApp() {
                 loading={loading}
                 icon={<RefreshCw size={15} />}
                 disabled={pending}
-                onClick={() => {
-                  resetCatalogCache();
-                  void load(true);
-                }}
+                onClick={() => void load()}
               />
             </Tooltip>
           </Stack>
@@ -1088,7 +1075,7 @@ function EvaluationApp() {
                         36 道挑战中随机抽取 3 道进行比对。
                       </p>
                       <p>
-                        三条回答都有效时，评分器会平衡各模型的参考样本权重，根据数字转移、连续三元组和跳幅变化对初排前四名重新评分。只有一两条有效回答时，仅显示初排结果。序列特征不像语言模型时不生成排名。归因概率仅在参考库模型之间分配，不能证明模型身份。
+                        三条回答都有效时，评分器会平衡各模型的参考样本权重，根据数字转移、连续三元组和跳幅变化对初排前四名重新评分。只有一两条有效回答或检测到完全重复的序列时，仅显示排名。序列特征不像语言模型时不生成排名。归因概率仅在参考库模型之间分配，不能证明模型身份。
                       </p>
                       <a
                         href="https://github.com/Ikaleio/dubias"

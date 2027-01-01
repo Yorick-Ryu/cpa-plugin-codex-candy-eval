@@ -2,13 +2,13 @@
 const DEFAULT_MODEL = "gpt-6.3-astra";
 const DEFAULT_EFFORT = "low";
 const DEFAULT_EFFORTS = ["none", "low", "medium", "high", "xhigh", "max"];
-const HIDDEN_MODEL = (id) => id.toLowerCase().includes("image");
 // Each test has a tab, a panel and controls whose IDs start with its name.
 const TESTS = ["candy", "fingerprint", "audio", "pelican", "siwc"];
 const TEST_LABELS = { candy: "糖果测试", fingerprint: "指纹检测", audio: "音频检测", pelican: "鹈鹕测试", siwc: "SIWC 检测" };
 
 let key = initialKey();
 let credentials = [];
+let availableModels = [];
 let pollTimer = 0;
 let loadError = "";
 let loadController = null;
@@ -20,13 +20,40 @@ let clearPath = "";
 const transport = createManagementAPI(() => key);
 let api = transport.request;
 
+// Compare the model name after an optional provider prefix. Keep original IDs
+// intact for requests and use them to break ties between aliases.
+function compareModels(a, b) {
+  const name = (id) => id.toLowerCase().split("/").pop();
+  const group = (id) => id.startsWith("gpt-") ? 0 : id.split("(")[0] === "codex-auto-review" ? 1 : id.startsWith("claude-") ? 2 : 3;
+  const left = name(a), right = name(b), family = group(left) - group(right);
+  const lexical = (x, y) => x < y ? -1 : x > y ? 1 : 0;
+  if (family) return family;
+  if (group(left) === 0) {
+    const generation = /^gpt-(\d+(?:\.\d+)*)(?:-(astra|sol|terra|luna))?(?=[-(]|$)/;
+    const l = left.match(generation), r = right.match(generation);
+    if (l && r) {
+      const lv = l[1].split(".").map(Number), rv = r[1].split(".").map(Number);
+      for (let i = 0; i < Math.max(lv.length, rv.length); i++) {
+        const version = (rv[i] || 0) - (lv[i] || 0);
+        if (version) return version;
+      }
+      const tiers = ["astra", "sol", "terra", "luna"];
+      const rank = (tier) => tier ? tiers.indexOf(tier) : tiers.length;
+      const tier = rank(l[2]) - rank(r[2]);
+      if (tier) return tier;
+    }
+  }
+  return (group(left) < 3 ? lexical(right, left) : lexical(left, right)) || lexical(a, b);
+}
+
 function fillModels() {
-  const ids = [...new Set(catalogCache.models?.ids || [])].sort(compareModels);
+  const ids = [...new Set(availableModels)].sort(compareModels);
   const unsuffixed = ids.filter((id) => !/[()]/.test(id));
   for (const [id, models] of [["candy-model", ids], ["fingerprint-model", unsuffixed], ["audio-model", ids], ["pelican-model", ids], ["siwc-model", unsuffixed]]) {
     fillSelect(id, models, $(id).value || preference(id, DEFAULT_MODEL), DEFAULT_MODEL);
   }
 }
+
 // Rows are keyed by credential, and an update patches only the markup that changed, so the rest keeps its
 // state, such as focus or a loaded preview.
 const renderedLists = new Map();
@@ -121,26 +148,20 @@ function stateCredentials(data) {
   return data.credentials;
 }
 
-async function load({ refresh = false } = {}) {
+async function load() {
   stopPolling();
   const controller = new AbortController();
   loadController = controller;
   render();
   try {
-    try {
-      await refreshCatalog({ signal: controller.signal, force: refresh });
-      if (controller.signal.aborted) return;
-      fillModels();
-      setNotice("catalog-error", "");
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      if (err instanceof AuthError) return showLogin(err.message);
-      setNotice("catalog-error", "读取凭证和模型列表失败：" + err.message);
-    }
     const data = await api(BASE + "/state", { signal: controller.signal });
     if (controller.signal.aborted) return;
     credentials = stateCredentials(data);
-    pruneCredentialCatalog();
+    if (Array.isArray(data.models) && data.models.every((id) => typeof id === "string" && id.trim())) {
+      availableModels = data.models;
+      fillModels();
+    }
+    setNotice("catalog-error", data.catalog_error || "");
     storageError = data.storage_error || "";
     loadError = "";
     setNotice("load-error", "");
@@ -188,14 +209,11 @@ async function update(errorPrefix, change) {
     if (!$("app").hidden) await load();
   }
 }
-// startTest starts test with the credentials' model lists, so the plugin skips credentials without the model.
+
 function startTest(test, body) {
   return update("开始测试失败", async () => {
-    await refreshCatalog();
-    fillModels();
-    setNotice("catalog-error", "");
-    if (!catalogCache.models?.ids.includes(body.model)) throw new Error("所选模型已不在模型列表中，请重新选择。");
-    const response = await api(`${BASE}/${test}/run`, { method: "POST", body: { ...body, model_catalog: await modelCatalog(body.credential_ids) } });
+    if (!availableModels.includes(body.model)) throw new Error("所选模型已不在模型列表中，请重新选择。");
+    const response = await api(`${BASE}/${test}/run`, { method: "POST", body });
     const messages = [`已为 ${response.started || 0} 个凭证开始测试`];
     if (response.skipped) messages.push(`${response.skipped} 个凭证不支持所选模型，已跳过`);
     if (response.unchecked) messages.push(`${response.unchecked} 个凭证无法读取模型列表，仍会尝试测试`);
@@ -211,7 +229,7 @@ function showLogin(message) {
     key = "";
     try { sessionStorage.removeItem(KEY_STORE); } catch (_) {}
   }
-  resetCatalogCache();
+  availableModels = [];
   credentials = [];
   loadError = storageError = "";
   for (const collection of [candySelected, fingerprintSelected, audioSelected, pelicanSelected, siwcSelected, candyExpanded, fingerprintExpanded, audioExpanded, pelicanExpanded, siwcExpanded, candyAnswersExpanded, pelicanPages]) collection.clear();
@@ -232,11 +250,8 @@ async function start() {
   setNotice("flash", "");
   $("login").hidden = true;
   $("app").hidden = false;
-  const managementKey = key;
-  await openCatalogCache(managementKey);
-  if (managementKey !== key) return;
   fillModels();
-  await load({ refresh: true });
+  await load();
 }
 
 function setMasked(masked) {
@@ -284,10 +299,9 @@ for (const id of ["flash", "load-error", "catalog-error", "storage-error"]) {
 
 $("refresh").addEventListener("click", async () => {
   if (pending) return;
-  resetCatalogCache();
   refreshing = true;
   try {
-    await load({ refresh: true });
+    await load();
   } finally {
     refreshing = false;
     renderPageActions();
@@ -373,4 +387,13 @@ for (const [test, selection, submit] of [["candy", candySelected, runCandy], ["f
     render();
   });
 }
+
+addEventListener("message", (e) => {
+  if (e.source === window.parent && e.data?.type === "cpamp:plugin-host-context" && cpampBridge() && ($("app").hidden || key !== null)) {
+    key = null;
+    transport.reset();
+    start();
+  }
+});
+
 key !== "" ? start() : showLogin("");

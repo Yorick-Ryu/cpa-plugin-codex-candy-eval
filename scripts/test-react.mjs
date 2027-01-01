@@ -213,8 +213,7 @@ setSessionKey(initialKey());
 globalThis.fetch = async (_url, options) => {hostHeaders = options.headers; return {ok:true,status:200,text:async()=>"{}"};};
 await api("/v8/management/config");
 assert.equal(hostHeaders.Authorization,undefined);
-await api("/v1/models", {apiKey:"synthetic-client"});
-assert.equal(hostHeaders.Authorization,"Bearer synthetic-client");
+await assert.rejects(api("/v1/models"), /不支持的管理接口/);
 globalThis.fetch = async () => ({ok:false,status:401,text:async()=>"{}"});
 await assert.rejects(api("/v8/management/config"), /面板登录已过期/);
 globalThis.fetch = originalFetch;
@@ -231,6 +230,34 @@ assert.equal(verdict({method: "ciallo", status: "skipped", error: "CLI 排队超
 const pluginId = "omcpa-codex-candy-eval";
 const base = `/v8/management/plugin-routes/${pluginId}/plugins/${pluginId}`;
 assert.equal(apiModule.exports.BASE, base);
+// CPAMP owns authentication and resolves its route key. A revoked bridge cannot fall back to HTTP.
+const omcLocation = globalThis.location.href;
+globalThis.location.href = "https://fixture.test/ui";
+let bridgeCalls = [], directCalls = 0;
+const routeKey = "/plugins/" + pluginId;
+const host = {
+  version: 1,
+  getBridgeContext: () => ({pluginRouteBase: routeKey, runtimeGeneration: 23}),
+  async request(_caller, request) {
+    bridgeCalls.push(request);
+    return {ok:true, status:200, body:'{"status":"ok"}'};
+  },
+};
+globalThis.window = {parent:{__CPAMP_PLUGIN_HOST__:host}};
+globalThis.fetch = async () => { directCalls++; throw new Error("unexpected HTTP"); };
+assert.equal(initialKey(), apiModule.exports.HOST_SESSION);
+setSessionKey(initialKey());
+await api(base + "/credentials", {method:"PATCH", body:{id:"a.json", use_siwc:true}});
+assert.deepEqual(bridgeCalls, [{
+  target:"route", method:"PATCH", path:routeKey + "/credentials", timeoutMs:30000,
+  headers:{"Content-Type":"application/json"}, body:'{"id":"a.json","use_siwc":true}',
+}]);
+host.getBridgeContext = () => null;
+await assert.rejects(api(base + "/state"), e => e instanceof AuthError);
+assert.equal(directCalls, 0);
+delete globalThis.window;
+globalThis.location.href = omcLocation;
+
 const listing = "/v8/management/plugins";
 const plugin = { id: pluginId, registered: true, effective_enabled: true, runtime_generation: 23, artifact_sha256: "b".repeat(64) };
 const reply = (status, data) => ({ status, ok: status === 200, text: async () => JSON.stringify(data) });
@@ -255,7 +282,7 @@ for (const request of calls.slice(1)) {
     "X-CPA-Plugin-SHA256":plugin.artifact_sha256,
   });
 }
-for (const method of ["POST","DELETE"]) {
+for (const method of ["POST","PATCH","DELETE"]) {
   calls.length = 0;
   conflict = method === "POST" ? "plugin_generation_mismatch" : "plugin_artifact_mismatch";
   await assert.rejects(api(base + "/records", {method}), e => e.status === 409 && e.code === conflict);

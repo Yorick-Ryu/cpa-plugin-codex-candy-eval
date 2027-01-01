@@ -1,6 +1,6 @@
 # OMC component UI
 
-The evaluation runners and history format follow upstream v0.4.0. The OMC
+The evaluation runners and history format track upstream v0.4.11. The OMC
 edition registers as `omcpa-codex-candy-eval`, with its own management/resource
 routes, `plugins/omcpa-codex-candy-eval-state.json`, and browser storage namespace.
 It can be loaded alongside the upstream `cpa-codex-candy-eval` plugin. Existing
@@ -8,8 +8,8 @@ installations using the old ID keep their state file; migrating history is an
 explicit copy while both plugins are idle, never an automatic shared-file fallback. The new fingerprint detection replaces the old fingerprint and
 ModelTrace tests; back up state before upgrading because upstream drops those
 retired histories. Candy and pelican histories remain compatible. `web/src/main.tsx` owns the React
-interface; the build reuses the original credential identities and model-catalog
-logic through `web/build.mjs`.
+interface; the plugin reads credentials and model availability from CPA host callbacks.
+The React and classic pages share the v8 management transport and CPAMP bridge.
 
 The entire interface uses React 19, Base UI and Tailwind with the deployed
 OMCPA v0.4.1 source (`741ce155da4b6bd0f718f51cfb36b12c4a876690`).

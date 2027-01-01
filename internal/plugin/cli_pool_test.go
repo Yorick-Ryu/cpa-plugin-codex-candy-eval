@@ -111,6 +111,9 @@ func TestCLIQueueExpirySkipsBatch(t *testing.T) {
 	}
 	t.Setenv("CPA_CANDY_CODEX_BIN", bin)
 	hostCall = func(method string, payload any) (json.RawMessage, error) {
+		if method == "host.auth.models" {
+			return json.RawMessage(`{"credentials":[]}`), nil
+		}
 		if method != "host.auth.list" {
 			t.Error("unexpected host call: " + method)
 		}
@@ -176,6 +179,9 @@ func TestCLIBatchExecutable(t *testing.T) {
 	const count = 12
 	seen := sync.Map{}
 	hostCall = streamHost(func(method string, payload any) (json.RawMessage, error) {
+		if method == "host.auth.models" {
+			return json.RawMessage(`{"credentials":[]}`), nil
+		}
 		if method == "host.auth.list" {
 			files := []credential{}
 			for i := range count {

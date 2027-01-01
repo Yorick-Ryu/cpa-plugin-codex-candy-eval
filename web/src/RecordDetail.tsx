@@ -75,6 +75,12 @@ export function RecordDetail({
   test: Test;
 }) {
   const a = r.attribution || {};
+  const matches = [
+    ...(a.replay?.references ?? []).map((m: {sample: number; model: string; edits: number}) =>
+      ({ label: `挑战 ${m.sample} 与参考序列 ${m.model}`, edits: m.edits })),
+    ...(a.replay?.pairs ?? []).map((m: {a: number; b: number; edits: number}) =>
+      ({ label: `挑战 ${m.a} 与挑战 ${m.b}`, edits: m.edits })),
+  ];
   const state = verdict(r, test);
   return (
     <div className="record-detail">
@@ -129,11 +135,16 @@ export function RecordDetail({
                   },
                 ]}
               />
+              {matches.length > 0 && (
+                <p>检测到重复序列：{matches.map(m => m.label + (m.edits === 0 ? " 完全一致" : ` 仅差 ${m.edits} 处`)).join("；")}。</p>
+              )}
               {a.probability == null && (
                 <p className="secondary">
                   {a.decision === "partial" || r.status === "partial"
                     ? "有效回答不足三条，仅给出排名，不计算归因概率。"
-                    : "评分未校准，不计算归因概率。"}
+                    : matches.some(m => m.edits === 0)
+                      ? "检测到完全重复的序列，不计算归因概率。"
+                      : "评分未校准，不计算归因概率。"}
                 </p>
               )}
               <h3>候选模型排行</h3>
